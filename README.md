@@ -2,7 +2,7 @@
 
 ekionalField.m and rayProject.m files are just 'dummy' matlab scripts to provide help - the inputs match the mex files.
 
-src/ contains the source code - you can compile with 'setupWin.m' and 'setupLin.m'. 
+src/ contains the source code - you can compile with 'setupWin.m' and 'setupLin.m'.  You will need to be able to create mex files to be able to do this.
 test/ contains some test code. This is not the neatest, but could be useful to get started.
 
 Note that this is not 'production' level code - it is fairly easy to break. However, some general pointers:
