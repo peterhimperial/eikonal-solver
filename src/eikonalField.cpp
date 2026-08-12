@@ -1,5 +1,6 @@
 #include <cmath>
-#include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "eikonalField.h"
@@ -29,9 +30,56 @@ bool isKnown(NodeState state) {
 
 } // namespace
 
-void eikonalField(int nx, int ny, double dx, double cx, double cy,
-                  const double* slowness, double sourceX, double sourceY,
-                  double* travelTimes, EikonalOrder order) {
+void validateEikonalGrid(int nx, int ny, double dx, double cx, double cy,
+                         const double* slowness) {
+    if (nx < 2 || ny < 2) {
+        throw std::invalid_argument("Slowness grid must be at least 2 by 2.");
+    }
+    if (static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) >
+        static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw std::invalid_argument("Slowness grid contains too many nodes.");
+    }
+    if (!std::isfinite(dx) || dx <= 0.) {
+        throw std::invalid_argument("Grid spacing dx must be finite and positive.");
+    }
+    if (!std::isfinite(cx) || !std::isfinite(cy)) {
+        throw std::invalid_argument("Grid centre coordinates must be finite.");
+    }
+    if (slowness == nullptr) {
+        throw std::invalid_argument("Slowness pointer must not be null.");
+    }
+
+    const int nNodes = nx * ny;
+    for (int node = 0; node < nNodes; ++node) {
+        if (!std::isfinite(slowness[node]) || slowness[node] <= 0.) {
+            throw std::invalid_argument(
+                "Slowness values must all be finite and positive.");
+        }
+    }
+}
+
+void validateEikonalSource(int nx, int ny, double dx, double cx, double cy,
+                           double sourceX, double sourceY) {
+    if (!std::isfinite(sourceX) || !std::isfinite(sourceY)) {
+        throw std::invalid_argument("Source coordinates must be finite.");
+    }
+
+    const double halfWidth = static_cast<double>(nx - 1) * dx / 2.;
+    const double halfHeight = static_cast<double>(ny - 1) * dx / 2.;
+    const double minX = cx - halfWidth;
+    const double maxX = cx + halfWidth;
+    const double minY = cy - halfHeight;
+    const double maxY = cy + halfHeight;
+
+    if (sourceX < minX || sourceX > maxX ||
+        sourceY < minY || sourceY > maxY) {
+        throw std::invalid_argument("Source lies outside the slowness grid.");
+    }
+}
+
+EikonalStatus eikonalField(int nx, int ny, double dx, double cx, double cy,
+                           const double* slowness, double sourceX, double sourceY,
+                           double* travelTimes, EikonalOrder order) {
     const int nNodes = nx * ny;
     for (int node = 0; node < nNodes; ++node) {
         travelTimes[node] = kUnsetTravelTime;
@@ -80,9 +128,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
     }
 
     if (heap.empty()) {
-        std::cout << "No source points set. Probably due to grid being too small. "
-                     "Try increasing nx, ny or dx.\n";
-        return;
+        return EikonalStatus::NoSourceNodes;
     }
 
     int iteration = 0;
@@ -105,8 +151,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
 
         // Guard against programming errors that could otherwise cause an infinite loop.
         if (iteration > nx * ny * 10) {
-            std::cout << "Error. Something has gone wrong. Too many iterations required to solve.\n";
-            break;
+            return EikonalStatus::IterationLimit;
         }
 
         for (int neighbour = 0; neighbour < 4; ++neighbour) {
@@ -232,10 +277,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
             }
 
             if (xUpwind == UpwindDirection::None && yUpwind == UpwindDirection::None) {
-                std::cout << "Major error. All surrounding points unset.\n";
-                std::cout << xFirst << "," << yFirst << '\n';
-                std::cout << useSecondX << "," << useSecondY << '\n';
-                return;
+                return EikonalStatus::NoKnownNeighbours;
             }
 
             double newValue = 0;
@@ -282,16 +324,14 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
                             }
                             break;
                         } else {
-                            travelTimes[0] = -1;
-                            return;
+                            return EikonalStatus::QuadraticFailure;
                         }
                     } else {
                         newValue = (-b + std::sqrt(b * b - 4 * a * c)) / 2 / a;
                     }
 
                     if (quadraticIteration > 5) {
-                        travelTimes[0] = -2;
-                        return;
+                        return EikonalStatus::QuadraticFailure;
                     }
                 }
             }
@@ -301,4 +341,6 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
             state[node] = NodeState::Trial;
         }
     } while (true);
+
+    return EikonalStatus::Success;
 }
