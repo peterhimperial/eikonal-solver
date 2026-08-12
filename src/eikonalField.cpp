@@ -1,405 +1,295 @@
-#include <iostream>
 #include <cmath>
+#include <iostream>
+#include <vector>
 
 #include "eikonalField.h"
 #include "indexedMinHeap.h"
 
-using namespace std;
+namespace {
 
+enum class NodeState {
+    Unset = 0,
+    Trial = 1,
+    Accepted = 10,
+    Source = 20
+};
 
+enum class UpwindDirection {
+    None = 0,
+    Positive = 1,
+    Negative = 2
+};
 
+constexpr double kUnsetTravelTime = 1e40;
+constexpr double kSourceTolerance = 1e-3;
+
+} // namespace
 
 void eikonalField(int nx, int ny, double dx, double cx, double cy,
-                  double * s, double sx, double sy, double * tVals,
-                  EikonalOrder order) {
-
-
-//    cout << nx << endl;
-//    cout << ny << endl;
-//    cout << dx << endl;
-//    cout << cx << endl;
-//    cout << cy << endl;
-
-	//create tt grid
-        //double * tt = new double[nx*ny];
-//	for (int cnt = 0; cnt < nx*ny; cnt++) {
-//		tt[cnt] = -1.;
-//	}
-
-    int nNodes = nx*ny;
-
-//    vector<double>tVals(nNodes);
-//    tVals.assign(nNodes,1e40);
-    for (int cnt = 0; cnt < nNodes; cnt++)
-        tVals[cnt] = 1e40;
-
-
-
-//	int * state = new int[nx*ny];
-//	for (int cnt = 0; cnt < nx*ny; cnt++) {
-//		state[cnt] = 0;
-//	}
-
-    IndexedMinHeap bh(static_cast<std::size_t>(nNodes));
-
-
-    vector<int>state(nNodes);
-    state.assign(nNodes,0);
-/*
-State values:
-0 - unset
-1 - in 'test' zone
-10 - solved
-20 - source
-*/
-
-    double mx = double(nx-1)/2;
-    double my = double(ny-1)/2;
-
-    int xSetB = floor((sx-cx)/dx+mx+0.5e-3);
-    int ySetB = floor((sy-cy)/dx+my+0.5e-3);
-    //double sS = s[xSetB+ySetB*nx];
-
-    //could increase the range if necessary
-    int xMin = 0;
-    if (((sx-cx)/dx+mx+0.5e-3 - xSetB) < 1e-3) {
-        xMin = -1;
+                  const double* slowness, double sourceX, double sourceY,
+                  double* travelTimes, EikonalOrder order) {
+    const int nNodes = nx * ny;
+    for (int node = 0; node < nNodes; ++node) {
+        travelTimes[node] = kUnsetTravelTime;
     }
-    int yMin = 0;
-    if (((sy-cy)/dx+my+0.5e-3 - ySetB) < 1e-3) {
-        yMin = -1;
+
+    IndexedMinHeap heap(static_cast<std::size_t>(nNodes));
+    std::vector<NodeState> state(static_cast<std::size_t>(nNodes), NodeState::Unset);
+
+    const double midX = static_cast<double>(nx - 1) / 2;
+    const double midY = static_cast<double>(ny - 1) / 2;
+
+    const int sourceGridX = std::floor((sourceX - cx) / dx + midX + 0.5e-3);
+    const int sourceGridY = std::floor((sourceY - cy) / dx + midY + 0.5e-3);
+
+    // If the source lies on a grid line, initialise nodes on both sides of it.
+    int xOffsetMin = 0;
+    if (((sourceX - cx) / dx + midX + 0.5e-3 - sourceGridX) < kSourceTolerance) {
+        xOffsetMin = -1;
     }
-//    cout << xSetB << endl;
-//    cout << ySetB << endl;
-//    cout << endl;
-//    cout << xMin << endl;
-//    cout << yMin << endl;
-//    return;
-    for (int xCnt = xMin; xCnt < 2; xCnt++) {
-        int xSet = xSetB + xCnt;
-        for (int yCnt = yMin; yCnt < 2; yCnt++) {
-            int ySet = ySetB + yCnt;
-            if (xSet < 0 || xSet >= nx || ySet < 0 || ySet >= ny)
+    int yOffsetMin = 0;
+    if (((sourceY - cy) / dx + midY + 0.5e-3 - sourceGridY) < kSourceTolerance) {
+        yOffsetMin = -1;
+    }
+
+    for (int xOffset = xOffsetMin; xOffset < 2; ++xOffset) {
+        const int gridX = sourceGridX + xOffset;
+        for (int yOffset = yOffsetMin; yOffset < 2; ++yOffset) {
+            const int gridY = sourceGridY + yOffset;
+            if (gridX < 0 || gridX >= nx || gridY < 0 || gridY >= ny) {
                 continue;
+            }
 
-//	for (int cnt = 0; cnt < 4; cnt++) {
-//        // initialise
+            const double xPos = (gridX - midX) * dx + cx;
+            const double yPos = (gridY - midY) * dx + cy;
+            const int node = gridX + gridY * nx;
+            const double localSlowness = slowness[node];
+            const double travelTime =
+                std::sqrt((xPos - sourceX) * (xPos - sourceX) +
+                          (yPos - sourceY) * (yPos - sourceY)) *
+                localSlowness;
 
-//        if (cnt == 0) {
-
-//        } else if (cnt == 1) {
-//                xSet = floor((sx-cx)/dx+mx);
-//                ySet = floor((sy-cy)/dx+my)+1;
-//        } else if (cnt == 2) {
-//                xSet = floor((sx-cx)/dx+mx)+1;
-//                ySet = floor((sy-cy)/dx+my)+1;
-//        } else {
-//                xSet = floor((sx-cx)/dx+mx)+1;
-//                ySet = floor((sy-cy)/dx+my);
-//        }
-
-
-            double xPos = (xSet-mx)*dx + cx;
-            double yPos = (ySet-my)*dx + cy;
-            double sL = s[xSet+ySet*nx];
-    //        if (sL != sS) {
-    //            continue;
-    //        }
-            double time = sqrt((xPos-sx)*(xPos-sx) + (yPos-sy)*(yPos-sy))* sL;
-
-            int nSet = xSet+ySet*nx;
-
-            tVals[nSet] = time;
-            state[nSet] = 20;
-//            cout << xPos - sx << endl;
-//            cout << xSet <<"," << ySet << ": " << time << endl;
-
-            bh.insertOrUpdate(nSet, time);
+            travelTimes[node] = travelTime;
+            state[node] = NodeState::Source;
+            heap.insertOrUpdate(node, travelTime);
         }
-	}
-//    return;
+    }
 
-    if (bh.empty()) {
-		cout << "No source points set. Probably due to grid being too small. Try increasing nx, ny or dx.\n";
-                return;
-	}
+    if (heap.empty()) {
+        std::cout << "No source points set. Probably due to grid being too small. "
+                     "Try increasing nx, ny or dx.\n";
+        return;
+    }
 
+    int iteration = 0;
+    do {
+        ++iteration;
 
-    int itCnt = 0;
-	do {
-		itCnt++;
-
-        if (bh.empty()) break;
-        const IndexedMinHeap::Entry minTime = bh.popMin();
-
-        int xTrial = minTime.node % nx;
-        int yTrial = minTime.node / nx;
-        state[xTrial+yTrial*nx] = 10;
-//        if (itCnt > 630 && itCnt < 645) {
-//            cout << itCnt << ":" << xTrial << "," << yTrial << ": " << minTime.value << endl;
-//            cout << bh.size() << endl;
-//            //cout << tVals[minTime.node] << endl;
-//        }
-
-        //cout << "Iteration: " << itCnt << "\n";
-        //safety
-        if (itCnt > nx*ny*10) { //prevents any bugs causing infinitite loops
-            cout << "Error. Something has gone wrong. Too many iterations required to solve." << endl;
+        if (heap.empty()) {
             break;
         }
 
-        for (int updateCnt = 0; updateCnt < 4; updateCnt++) {
-            int upx, upy;
-            upx = xTrial;
-            upy = yTrial;
+        const IndexedMinHeap::Entry minTime = heap.popMin();
+        const int trialX = minTime.node % nx;
+        const int trialY = minTime.node / nx;
+        state[minTime.node] = NodeState::Accepted;
 
-			switch (updateCnt) {
-			case 0:
-                upx++;
-				break;
-			case 1:
-                upy++;
-				break;
-			case 2:
-                upx--;
-				break;
-			case 3:
-                upy--;
-				break;
-//            case 4:
-//                upx+=2;
-//				break;
-//            case 5:
-//                upy+=2;
-//				break;
-//            case 6:
-//                upx-=2;
-//				break;
-//            case 7:
-//                upy-=2;
-//				break;
-//            case 8:
-//                upx++;
-//                upy++;
-//                break;
-//            case 9:
-//                upx--;
-//                upy++;
-//                break;
-//            case 10:
-//                upx--;
-//                upy--;
-//                break;
-//            case 11:
-//                upx++;
-//                upy--;
-//                break;
-			default:
-				break;
-			}
+        // Guard against programming errors that could otherwise cause an infinite loop.
+        if (iteration > nx * ny * 10) {
+            std::cout << "Error. Something has gone wrong. Too many iterations required to solve.\n";
+            break;
+        }
 
-//            if (itCnt == 637)
-//                cout << "Testing: " << upx << "," << upy << endl;
+        for (int neighbour = 0; neighbour < 4; ++neighbour) {
+            int updateX = trialX;
+            int updateY = trialY;
 
+            switch (neighbour) {
+            case 0:
+                ++updateX;
+                break;
+            case 1:
+                ++updateY;
+                break;
+            case 2:
+                --updateX;
+                break;
+            case 3:
+                --updateY;
+                break;
+            default:
+                break;
+            }
 
-            if (upx >= nx || upy >= ny  || upx < 0 || upy < 0 ) {
-				continue;
-			}
-            int p = upx+upy*nx;
-            if (tVals[p] < minTime.value || state[p] == 20
-                    || state[p] == 10 //recent addition
-                    ) {
+            if (updateX >= nx || updateY >= ny || updateX < 0 || updateY < 0) {
                 continue;
             }
-//            if (itCnt == 637)
-//                cout << "Good to update." << endl;
-            //so this is a valid location to update
 
+            const int node = updateX + updateY * nx;
+            if (travelTimes[node] < minTime.value ||
+                state[node] == NodeState::Source ||
+                state[node] == NodeState::Accepted) {
+                continue;
+            }
 
-            double ux, uy;
-            double uxs, uys; //2nd order ux, uy
-			int sx, sy;	//contain switch fns (popovici 2002)
+            double xFirst = 0;
+            double yFirst = 0;
+            double xSecond = 0;
+            double ySecond = 0;
+            bool useSecondX = false;
+            bool useSecondY = false;
+            UpwindDirection xUpwind = UpwindDirection::None;
+            UpwindDirection yUpwind = UpwindDirection::None;
 
-            uxs = uys = ux = uy = sx = sy = 0;
+            // Choose the upwind side from the first-order neighbours.
+            // This deliberately preserves the legacy behaviour: any non-Unset
+            // node, including a Trial node, can be used here.
+            if (updateX + 1 < nx && state[node + 1] != NodeState::Unset) {
+                xUpwind = UpwindDirection::Positive;
+            }
+            if (updateX - 1 >= 0 && state[node - 1] != NodeState::Unset) {
+                if (xUpwind == UpwindDirection::Positive) {
+                    if (travelTimes[node - 1] <= travelTimes[node + 1]) {
+                        xUpwind = UpwindDirection::Negative;
+                    }
+                } else {
+                    xUpwind = UpwindDirection::Negative;
+                }
+            }
 
-			int fx, fy; //determine upwind side
-			fx = 0;
-			fy = 0;
+            if (updateY + 1 < ny && state[node + nx] != NodeState::Unset) {
+                yUpwind = UpwindDirection::Positive;
+            }
+            if (updateY - 1 >= 0 && state[node - nx] != NodeState::Unset) {
+                if (yUpwind == UpwindDirection::Positive) {
+                    if (travelTimes[node - nx] <= travelTimes[node + nx]) {
+                        yUpwind = UpwindDirection::Negative;
+                    }
+                } else {
+                    yUpwind = UpwindDirection::Negative;
+                }
+            }
 
+            if (xUpwind == UpwindDirection::Positive) {
+                xFirst = -2. * travelTimes[node + 1];
+                if (updateX + 2 < nx &&
+                    state[node + 2] != NodeState::Unset &&
+                    order == EikonalOrder::Second &&
+                    state[node + 2] != NodeState::Source &&
+                    state[node + 1] != NodeState::Source &&
+                    travelTimes[node + 2] < travelTimes[node + 1]) {
+                    useSecondX = true;
+                    xSecond = -4. * travelTimes[node + 1] + travelTimes[node + 2];
+                }
+            }
 
+            if (xUpwind == UpwindDirection::Negative) {
+                xFirst = -2. * travelTimes[node - 1];
+                if (updateX - 2 >= 0 &&
+                    state[node - 2] != NodeState::Unset &&
+                    order == EikonalOrder::Second &&
+                    state[node - 2] != NodeState::Source &&
+                    state[node - 1] != NodeState::Source &&
+                    travelTimes[node - 2] < travelTimes[node - 1]) {
+                    useSecondX = true;
+                    xSecond = -4. * travelTimes[node - 1] + travelTimes[node - 2];
+                }
+            }
 
-            //decide (based on 1st order) which is upwind side: 1 - positive, 2 - negative, 0 - neither
-            if (upx+1 < nx && state[p+1] != 0)
-				fx = 1;
+            if (yUpwind == UpwindDirection::Positive) {
+                yFirst = -2. * travelTimes[node + nx];
+                if (updateY + 2 < ny &&
+                    state[node + 2 * nx] != NodeState::Unset &&
+                    order == EikonalOrder::Second &&
+                    state[node + 2 * nx] != NodeState::Source &&
+                    state[node + nx] != NodeState::Source &&
+                    travelTimes[node + 2 * nx] < travelTimes[node + nx]) {
+                    useSecondY = true;
+                    ySecond = -4. * travelTimes[node + nx] + travelTimes[node + 2 * nx];
+                }
+            }
 
-            if (upx-1 >= 0 && state[p-1] != 0) {
-				if (fx == 1) {
-                    if (tVals[p-1] <= tVals[p+1]) fx = 2;
-				} else {
-					fx = 2;
-				}
-			}
+            if (yUpwind == UpwindDirection::Negative) {
+                yFirst = -2. * travelTimes[node - nx];
+                if (updateY - 2 >= 0 &&
+                    state[node - 2 * nx] != NodeState::Unset &&
+                    order == EikonalOrder::Second &&
+                    state[node - 2 * nx] != NodeState::Source &&
+                    state[node - nx] != NodeState::Source &&
+                    travelTimes[node - 2 * nx] < travelTimes[node - nx]) {
+                    useSecondY = true;
+                    ySecond = -4. * travelTimes[node - nx] + travelTimes[node - 2 * nx];
+                }
+            }
 
-            if (upy+1 < ny && state[p+nx] != 0)
-				fy = 1;
-
-            if (upy-1 >= 0 && state[p-nx] != 0) {
-				if (fy == 1) {
-                    if (tVals[p-nx] <= tVals[p+nx]) fy = 2;
-				} else {
-					fy = 2;
-				}
-			}
-
-
-            //check whether to do 2nd order or not
-			if (fx == 1) {
-                ux = -2.*tVals[p+1];
-                if (upx+2 < nx && state[p+2] != 0 && order == EikonalOrder::Second
-                        && state[p+2] != 20
-                        && state[p+1] != 20
-                    && tVals[p+2] < tVals[p+1]) {
-					sx = 1;
-                    uxs = -4.*tVals[p+1]+tVals[p+2];
-				} else {
-					sx = 0;
-				}
-			}
-
-
-			if (fx == 2) {
-                ux = -2.*tVals[p-1];
-                if (upx-2 >= 0  && state[p-2] != 0 && order == EikonalOrder::Second
-                        && state[p-2] != 20
-                        && state[p-1] != 20
-                         && tVals[p-2] < tVals[p-1]) {
-					sx = 1;
-                    uxs = -4.*tVals[p-1]+tVals[p-2];
-				} else {
-					sx = 0;
-				}
-			}
-
-			if (fy == 1) {
-                uy =  -2.*tVals[p+nx];
-                if (upy+2 < ny && state[p+2*nx] != 0 && order == EikonalOrder::Second
-                        && state[p+2*nx] != 20
-                        && state[p+1*nx] != 20
-                        && tVals[p+2*nx] < tVals[p+nx]) {
-					sy = 1;
-                    uys =  -4.*tVals[p+nx]+tVals[p+2*nx];
-				} else {
-					sy = 0;
-				}
-			}
-
-			if (fy == 2) {
-                uy = -2.*tVals[p-nx];
-                if (upy-2 >= 0  && state[p-2*nx] != 0 && order == EikonalOrder::Second
-                        && state[p-2*nx] != 20
-                        && state[p-nx] != 20
-                        && tVals[p-2*nx] < tVals[p-nx]) {
-					sy = 1;
-                    uys = -4.*tVals[p-nx]+tVals[p-2*nx];
-				} else {
-					sy = 0;
-				}
-			}
-
-
-			if (fx == 0 && fy == 0) {
-				cout << "Major error. All surrounding points unset." << "\n";
-				cout << ux << "," << uy << endl;
-				cout << sx << "," << sy << endl;
+            if (xUpwind == UpwindDirection::None && yUpwind == UpwindDirection::None) {
+                std::cout << "Major error. All surrounding points unset.\n";
+                std::cout << xFirst << "," << yFirst << '\n';
+                std::cout << useSecondX << "," << useSecondY << '\n';
                 return;
-			}
+            }
 
+            double newValue = 0;
+            double xTerm = useSecondX ? xSecond : xFirst;
+            double yTerm = useSecondY ? ySecond : yFirst;
+            const double slownessTerm = 2 * dx * slowness[node];
 
-            double newVal = 0.;
+            if (yUpwind == UpwindDirection::None) {
+                newValue = (slownessTerm - xTerm) /
+                           (2. + static_cast<double>(useSecondX));
+            } else if (xUpwind == UpwindDirection::None) {
+                newValue = (slownessTerm - yTerm) /
+                           (2. + static_cast<double>(useSecondY));
+            } else {
+                int quadraticIteration = 0;
+                while (newValue == 0.) {
+                    ++quadraticIteration;
 
+                    const double xCoefficient =
+                        2. + static_cast<double>(useSecondX);
+                    const double yCoefficient =
+                        2. + static_cast<double>(useSecondY);
+                    const double a = xCoefficient * xCoefficient +
+                                     yCoefficient * yCoefficient;
+                    const double b = 2 * (xCoefficient * xTerm +
+                                          yCoefficient * yTerm);
+                    const double c = xTerm * xTerm + yTerm * yTerm -
+                                     slownessTerm * slownessTerm;
 
-//            sx = 0;
-//            sy = 0;
-
-            double uxu = ux;
-            double uyu = uy;
-            if (sx == 1) uxu = uxs;
-            if (sy == 1) uyu = uys;
-
-            double sFact = 2*dx*s[p];//should change this
-			if (fy == 0) {
-                newVal = (sFact - uxu)/(2.+(double)sx);
-			} else if (fx == 0) {
-                newVal = (sFact - uyu)/(2.+(double)sy);
-			} else {
-                int itCnt = 0;
-                while (newVal == 0.) { //loop so we can revert back to 1st order if necessary
-                    itCnt++;
-
-                    double sxTerm, syTerm;
-                    sxTerm = (2.+(double)sx);
-                    syTerm = (2.+(double)sy);
-
-                    //Both are set, so it's quadratic time...
-                    double a = sxTerm*sxTerm + syTerm*syTerm;
-                    double b = 2*(sxTerm*uxu + syTerm*uyu);
-                    double c = uxu*uxu+uyu*uyu-sFact*sFact;
-                    if (b*b < 4*a*c) {
-                        if (sx) {
-                            uxu = ux;
-                            sx = 0;
-                        } else if (sy) {
-                            uyu = uy;
-                            sy = 0;
-                        } else if (fabs(uxu - uyu) > sFact) {
-                            //this is because the difference between the two is too big
-                            //just use the largest and do it in one direction
-                            if (uxu > uyu) {
-                                newVal = (sFact - uxu)/sxTerm;
+                    if (b * b < 4 * a * c) {
+                        if (useSecondX) {
+                            xTerm = xFirst;
+                            useSecondX = false;
+                        } else if (useSecondY) {
+                            yTerm = yFirst;
+                            useSecondY = false;
+                        } else if (std::fabs(xTerm - yTerm) > slownessTerm) {
+                            // The two directional values are too far apart for
+                            // the two-dimensional update, so use one direction.
+                            if (xTerm > yTerm) {
+                                newValue = (slownessTerm - xTerm) / xCoefficient;
                             } else {
-                                newVal = (sFact - uyu)/syTerm;
+                                newValue = (slownessTerm - yTerm) / yCoefficient;
                             }
                             break;
                         } else {
-
-                            //                        cout << "ERROR in quadratic term - becomes complex" << endl;
-                            //						cout << ux << "," << uy << endl;
-                            //						cout << ux - uy << endl;
-                            //						cout << sFact << endl;
-                            //						cout << sx << "," << sy << endl;
-                            //                        cout << "s loc: " << s << endl;
-                            //                        cout << s[0] << endl;
-
-                            //cout << sx << "," << sy << endl;
-                            tVals[0] = -1;
+                            travelTimes[0] = -1;
                             return;
                         }
                     } else {
-                        newVal = (-b+sqrt(b*b-4*a*c))/2/a;
-                        //break;
+                        newValue = (-b + std::sqrt(b * b - 4 * a * c)) / 2 / a;
                     }
-                    if (itCnt > 5) {
-                        tVals[0] = -2;
+
+                    if (quadraticIteration > 5) {
+                        travelTimes[0] = -2;
                         return;
                     }
                 }
+            }
 
-			}
-
-			//then we need to do updating
-            bh.insertOrUpdate(p, newVal);
-
-            tVals[p] = newVal;
-            state[p] = 1;
-            //return;
-
-
-		}
-
-	} while(1);
-
-    //delete [] state;
-    //delete [] qPos;
-
-    return;
+            heap.insertOrUpdate(node, newValue);
+            travelTimes[node] = newValue;
+            state[node] = NodeState::Trial;
+        }
+    } while (true);
 }

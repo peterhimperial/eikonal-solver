@@ -7,7 +7,7 @@ enum class EikonalOrder {
 };
 
 void eikonalField(int nx, int ny, double dx, double cx, double cy,
-                  double* s,
+                  const double* s,
                   double sx, double sy,
                   double* tVals,
                   EikonalOrder order = EikonalOrder::Second);
