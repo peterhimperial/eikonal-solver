@@ -9,7 +9,9 @@ using namespace std;
 
 
 
-void eikonalField(int nx, int ny, double dx, double cx, double cy,  double * s, double sx, double sy, double * tVals) {
+void eikonalField(int nx, int ny, double dx, double cx, double cy,
+                  double * s, double sx, double sy, double * tVals,
+                  EikonalOrder order) {
 
 
 //    cout << nx << endl;
@@ -253,7 +255,7 @@ State values:
             //check whether to do 2nd order or not
 			if (fx == 1) {
                 ux = -2.*tVals[p+1];
-                if (upx+2 < nx && state[p+2] != 0 && 1 == 1
+                if (upx+2 < nx && state[p+2] != 0 && order == EikonalOrder::Second
                         && state[p+2] != 20
                         && state[p+1] != 20
                     && tVals[p+2] < tVals[p+1]) {
@@ -267,7 +269,7 @@ State values:
 
 			if (fx == 2) {
                 ux = -2.*tVals[p-1];
-                if (upx-2 >= 0  && state[p-2] != 0 && 1 == 1
+                if (upx-2 >= 0  && state[p-2] != 0 && order == EikonalOrder::Second
                         && state[p-2] != 20
                         && state[p-1] != 20
                          && tVals[p-2] < tVals[p-1]) {
@@ -280,7 +282,7 @@ State values:
 
 			if (fy == 1) {
                 uy =  -2.*tVals[p+nx];
-                if (upy+2 < ny && state[p+2*nx] != 0 && 1 == 1
+                if (upy+2 < ny && state[p+2*nx] != 0 && order == EikonalOrder::Second
                         && state[p+2*nx] != 20
                         && state[p+1*nx] != 20
                         && tVals[p+2*nx] < tVals[p+nx]) {
@@ -293,7 +295,7 @@ State values:
 
 			if (fy == 2) {
                 uy = -2.*tVals[p-nx];
-                if (upy-2 >= 0  && state[p-2*nx] != 0 && 1 == 1
+                if (upy-2 >= 0  && state[p-2*nx] != 0 && order == EikonalOrder::Second
                         && state[p-2*nx] != 20
                         && state[p-nx] != 20
                         && tVals[p-2*nx] < tVals[p-nx]) {

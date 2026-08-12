@@ -5,12 +5,11 @@
 /* The gateway function */
 void mexFunction( int nlhs, mxArray *plhs[],
                   int nrhs, const mxArray *prhs[]) {
-    //rhs should be: slowness, s0, dx, cx, cy, sx, sy
-    //f = eikonalField(1./cMap, 1./c0, dx, 0., 0., sx, sy);
-    // sx, sy are vectors
-    if (nrhs != 7) {
-        mexErrMsgIdAndTxt("MyToolbox:arrayProduct:nrhs",
-                          "Seven inputs required.");
+    // rhs: slowness, s0, dx, cx, cy, sx, sy [, order]
+    // sx and sy are vectors. order is optional: 1 = first order, 2 = second order.
+    if (nrhs != 7 && nrhs != 8) {
+        mexErrMsgIdAndTxt("eikonalField:nrhs",
+                          "Seven or eight inputs required.");
     }
 
     //lhs should be:
@@ -29,6 +28,24 @@ void mexFunction( int nlhs, mxArray *plhs[],
     double * sy = mxGetPr(prhs[6]);
 
     double * s = mxGetPr(prhs[0]);
+
+    EikonalOrder order = EikonalOrder::Second;
+    if (nrhs == 8) {
+        if (!mxIsDouble(prhs[7]) || mxIsComplex(prhs[7]) ||
+                mxGetNumberOfElements(prhs[7]) != 1) {
+            mexErrMsgIdAndTxt("eikonalField:order",
+                              "Order must be a real scalar with value 1 or 2.");
+        }
+        const double orderValue = mxGetScalar(prhs[7]);
+        if (orderValue == 1.0) {
+            order = EikonalOrder::First;
+        } else if (orderValue == 2.0) {
+            order = EikonalOrder::Second;
+        } else {
+            mexErrMsgIdAndTxt("eikonalField:order",
+                              "Order must be 1 or 2.");
+        }
+    }
 
     int nx = mxGetM(prhs[0]);
     int ny = mxGetN(prhs[0]);
@@ -59,7 +76,7 @@ void mexFunction( int nlhs, mxArray *plhs[],
         double * outMatrix = &(allFields[nx*ny*cnt]);
 //        for (int bcnt = 0; bcnt < nx*ny; bcnt++)
 //            outMatrix[bcnt] = 0;
-        eikonalField(nx,ny,dx,cx,cy,s,sx[cnt],sy[cnt],outMatrix);
+        eikonalField(nx,ny,dx,cx,cy,s,sx[cnt],sy[cnt],outMatrix,order);
         if (outMatrix[0] == -1) {
             iserror = 1;
         }
