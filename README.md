@@ -3,8 +3,8 @@
 A small C++ fast-marching eikonal solver with MATLAB MEX interfaces, together
 with ray-based backprojection along travel-time gradients.
 
-The numerical kernels live in `src/` and do not depend on MATLAB. MATLAB is
-used only by the two MEX gateway files.
+The numerical kernels live in `src/` and do not depend on MATLAB. MATLAB
+bindings and build support live separately in `matlab/`.
 
 ## Requirements
 
@@ -20,6 +20,7 @@ compiler and Windows with Microsoft Visual C++.
 From the repository root in MATLAB:
 
 ```matlab
+addpath matlab
 buildMex
 ```
 
@@ -28,7 +29,7 @@ This builds:
 - `eikonalField.<mexext>`
 - `rayProject.<mexext>`
 
-in the repository root.
+in the `matlab/` directory.
 
 ## MATLAB interface
 
@@ -85,30 +86,43 @@ bindings.
 
 ## Tests
 
-The repository contains frozen legacy references as well as analytic and input
-validation tests. After building, run:
+Current MATLAB correctness tests are deliberately independent of the frozen
+pre-refactor outputs. After building, run:
 
 ```matlab
-addpath test
+addpath tests/matlab
 results = runAllTests;
 ```
 
-`runAllTests` also verifies that MATLAB is actually resolving `eikonalField`
-and `rayProject` to the MEX binaries built in this repository, rather than to a
-shadowing copy elsewhere on the path.
+`runAllTests` verifies analytic accuracy, source initialisation, input
+validation and ray projection. It also checks that MATLAB is resolving
+`eikonalField` and `rayProject` to the MEX binaries in this repository rather
+than to a shadowing copy elsewhere on the path.
 
-The legacy eikonal reference generator is retained only for provenance: it was
-written for the historical seven-argument interface and should not normally be
-rerun with the current solver.
+Historical regression data are kept separately under `tests/reference/`. They
+are provenance rather than correctness tests: the current eikonal solver is
+expected to differ from the frozen historical output because its causality and
+source initialisation have been corrected. To inspect those differences:
+
+```matlab
+addpath tests/reference
+results = runLegacyComparisons;
+```
+
+The legacy reference generators are retained only to document how the frozen
+data were produced and should not normally be rerun with the current solver.
 
 ## Layout
 
-- `src/` — C++ numerical kernels and MATLAB MEX gateways
-- `test/` — regression, analytic and validation tests
-- `buildMex.m` — MATLAB build entry point
+- `src/` — language-independent C++ numerical kernels
+- `matlab/` — MATLAB MEX gateways, build function and generated MEX binaries
+- `python/` — Python binding and Python tests
+- `tests/matlab/` — current MATLAB correctness and validation tests
+- `tests/reference/` — frozen historical outputs and comparison utilities
+- `examples/matlab/` — MATLAB usage examples
 
-The C++ kernels expose a shared `Grid2D`-based API so additional language
-bindings can use the same numerical implementation.
+The C++ kernels expose a shared `Grid2D`-based API so each language binding uses
+the same numerical implementation.
 
 ## Python interface
 

@@ -6,7 +6,8 @@ function generateLegacyEikonalReference(outputFile)
 % regression reference for the cleaned implementation.
 
 if nargin < 1
-    outputFile = 'legacy_eikonal_reference.mat';
+    outputFile = fullfile(fileparts(mfilename('fullpath')), ...
+        'legacy_eikonal_reference.mat');
 end
 
 solverPath = which('eikonalField');
@@ -47,7 +48,7 @@ disp(case1.rmsError(:).')
 fprintf('Homogeneous max abs errors (s):\n');
 disp(case1.maxAbsError(:).')
 
-%% Case 2: heterogeneous example based on the existing test/testField.m
+%% Case 2: heterogeneous example based on the original heterogeneous-field example
 case2.c0 = 1500;
 case2.cCyl = 3500;
 case2.rCyl = 60e-3;

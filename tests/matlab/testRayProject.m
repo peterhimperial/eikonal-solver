@@ -1,12 +1,5 @@
-function stats = testRayProject(referenceFilename)
+function stats = testRayProject()
 %TESTRAYPROJECT Test parallel accumulation, boundaries and input validation.
-
-if nargin < 1
-    referenceFilename = fullfile(fileparts(mfilename('fullpath')), ...
-        'legacy_ray_project_reference.mat');
-end
-
-stats.legacy = compareLegacyRayProjectReference(referenceFilename);
 
 nx = 101;
 ny = 91;

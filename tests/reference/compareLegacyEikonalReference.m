@@ -1,8 +1,9 @@
-function stats = compareLegacyReference(referenceFile)
-%COMPARELEGACYREFERENCE Compare the current MEX with the captured legacy output.
+function stats = compareLegacyEikonalReference(referenceFile)
+%COMPARELEGACYEIKONALREFERENCE Compare current output with the captured legacy solver.
 
 if nargin < 1
-    referenceFile = 'legacy_eikonal_reference.mat';
+    referenceFile = fullfile(fileparts(mfilename('fullpath')), ...
+        'legacy_eikonal_reference.mat');
 end
 
 ref = load(referenceFile, 'case1', 'case2');

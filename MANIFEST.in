@@ -1,3 +1,6 @@
 include README.md
 recursive-include src *.cpp *.h
+recursive-include matlab *.cpp *.m
 recursive-include python/eikonal_solver *.cpp
+recursive-include tests *.m *.mat
+recursive-include examples *.m
