@@ -6,3 +6,10 @@
 # Common editor/OS files
 *~
 .DS_Store
+
+# Python build/test artefacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/

@@ -109,3 +109,51 @@ rerun with the current solver.
 
 The C++ kernels expose a shared `Grid2D`-based API so additional language
 bindings can use the same numerical implementation.
+
+## Python interface
+
+The Python package is a thin NumPy/pybind11 interface to the same C++ kernels
+used by MATLAB. From the repository root:
+
+```bash
+python -m pip install .
+```
+
+For development, an editable install is convenient:
+
+```bash
+python -m pip install -e .
+```
+
+The build requires a C++17 compiler with OpenMP support. Linux/GCC-compatible
+and Windows/MSVC builds are currently configured.
+
+The Python interface follows exactly the same data convention as MATLAB:
+
+```python
+import numpy as np
+import eikonal_solver as es
+
+slowness = np.full((nx, ny), 1 / 1500.0)
+centre = [cx, cy]
+sources = np.array([[sx1, sy1], [sx2, sy2]])
+
+travel_times = es.solve(slowness, dx, centre, sources, order=2)
+# travel_times.shape == (nx, ny, n_sources)
+
+projection = es.project_rays(
+    travel_times, dx, centre, sources, receivers, residuals, ds
+)
+# projection.shape == (nx, ny)
+```
+
+Python outputs are Fortran-contiguous so the x-first C++ storage convention is
+represented directly. Ordinary C-contiguous NumPy inputs are accepted and are
+converted internally when necessary. For repeated large inversions, creating
+persistent input fields with `np.asfortranarray` avoids that conversion.
+
+Run the Python tests after installation with:
+
+```bash
+python -m unittest discover -s python/tests -v
+```
