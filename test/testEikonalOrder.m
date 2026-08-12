@@ -47,8 +47,9 @@ fprintf('  Second order: RMS = %.6g s, max |error| = %.6g s\n', ...
 end
 
 function field = solveCase(testCase, order)
-args = {testCase.slowness, 1/testCase.c0, testCase.dx, ...
-    testCase.cx, testCase.cy, testCase.sx, testCase.sy};
+centre = [testCase.cx testCase.cy];
+sources = [testCase.sx(:) testCase.sy(:)];
+args = {testCase.slowness, testCase.dx, centre, sources};
 if isempty(order)
     field = eikonalField(args{:});
 else

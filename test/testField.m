@@ -51,7 +51,8 @@ title('Velocity field (m/s)')
 
 %return 
 %tic
-f = eikonalField(1./cMap, 1./c0, dx, 0., 0., sx(1:128), sy(1:128));
+sources = [sx(1:128).', sy(1:128).'];
+f = eikonalField(1./cMap, dx, [0 0], sources);
 %toc
 disp('Done')
 % return

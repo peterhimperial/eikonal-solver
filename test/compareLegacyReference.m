@@ -7,10 +7,8 @@ end
 
 ref = load(referenceFile, 'case1', 'case2');
 
-current1 = eikonalField(ref.case1.slowness, 1/ref.case1.c0, ref.case1.dx, ...
-    ref.case1.cx, ref.case1.cy, ref.case1.sx, ref.case1.sy);
-current2 = eikonalField(ref.case2.slowness, 1/ref.case2.c0, ref.case2.dx, ...
-    ref.case2.cx, ref.case2.cy, ref.case2.sx, ref.case2.sy);
+current1 = solveCase(ref.case1);
+current2 = solveCase(ref.case2);
 
 stats.case1 = compareFields(current1, ref.case1.field);
 stats.case2 = compareFields(current2, ref.case2.field);
@@ -20,6 +18,12 @@ fprintf('  Homogeneous:  max |dt| = %.6g s, RMS = %.6g s\n', ...
     stats.case1.maxAbs, stats.case1.rms);
 fprintf('  Heterogeneous: max |dt| = %.6g s, RMS = %.6g s\n', ...
     stats.case2.maxAbs, stats.case2.rms);
+end
+
+function field = solveCase(testCase)
+centre = [testCase.cx testCase.cy];
+sources = [testCase.sx(:) testCase.sy(:)];
+field = eikonalField(testCase.slowness, testCase.dx, centre, sources);
 end
 
 function out = compareFields(current, reference)

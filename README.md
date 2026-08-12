@@ -28,22 +28,31 @@ This builds:
 - `eikonalField.<mexext>`
 - `rayProject.<mexext>`
 
-in the repository root. Generated MEX files are ignored by Git.
+in the repository root.
 
 ## MATLAB interface
 
-The historical eikonal interface is retained for compatibility:
+The eikonal interface is:
 
 ```matlab
-t = eikonalField(slowness, s0, dx, cx, cy, sx, sy)
-t = eikonalField(slowness, s0, dx, cx, cy, sx, sy, order)
+t = eikonalField(slowness, dx, centre, sources)
+t = eikonalField(slowness, dx, centre, sources, order)
 ```
 
-`order` is `1` or `2`, with second order used by default. The `s0` argument is
-historical and is currently unused by the numerical solver; it is retained so
-existing MATLAB code continues to run.
+where:
 
-Ray projection uses:
+- `slowness` is an `nx`-by-`ny` nodal slowness field;
+- `dx` is the uniform grid spacing;
+- `centre = [cx cy]` is the physical coordinate of the grid centre;
+- `sources` is an `nSources`-by-2 array `[sx sy]`;
+- `order` is `1` or `2`, with second order used by default.
+
+The old `s0` argument has been removed. Local source initialisation is derived
+from the nodal slowness field itself. For an off-grid source, slowness is
+bilinearly interpolated to the source position and averaged with the relevant
+neighbouring-node value over each short source-to-node segment.
+
+Ray projection currently uses:
 
 ```matlab
 projection = rayProject(dist, dx, cx, cy, ds, sx, sy, rx, ry, projMat)
@@ -66,11 +75,15 @@ results = runAllTests;
 and `rayProject` to the MEX binaries built in this repository, rather than to a
 shadowing copy elsewhere on the path.
 
+The legacy eikonal reference generator is retained only for provenance: it was
+written for the historical seven-argument interface and should not normally be
+rerun with the current solver.
+
 ## Layout
 
 - `src/` — C++ numerical kernels and MATLAB MEX gateways
 - `test/` — regression, analytic and validation tests
 - `buildMex.m` — MATLAB build entry point
 
-The next interface layer can therefore call the same C++ kernels without
-replicating the numerical implementation.
+The C++ kernels expose a shared `Grid2D`-based API so additional language
+bindings can use the same numerical implementation.

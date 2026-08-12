@@ -1,4 +1,3 @@
-#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -22,9 +21,11 @@ void requireRealScalar(const mxArray* value, const char* id, const char* message
     }
 }
 
-void requireVector(const mxArray* value, const char* id, const char* message) {
+void requireTwoElementVector(const mxArray* value, const char* id,
+                             const char* message) {
     requireRealDouble(value, id, message);
     if (mxGetNumberOfDimensions(value) > 2 ||
+        mxGetNumberOfElements(value) != 2 ||
         (mxGetM(value) != 1 && mxGetN(value) != 1)) {
         mexErrMsgIdAndTxt(id, "%s", message);
     }
@@ -51,11 +52,11 @@ const char* solverStatusMessage(eikonal::SolveStatus status) {
 
 void mexFunction(int nlhs, mxArray* plhs[],
                  int nrhs, const mxArray* prhs[]) {
-    // Inputs: slowness, s0, dx, cx, cy, sx, sy [, order]
-    // s0 is retained for backwards compatibility but is not used by the solver.
-    if (nrhs != 7 && nrhs != 8) {
+    // Inputs: slowness, dx, centre, sources [, order]
+    // centre is [cx cy]; sources is an nSources-by-2 array [sx sy].
+    if (nrhs != 4 && nrhs != 5) {
         mexErrMsgIdAndTxt("eikonalField:nrhs",
-                          "Seven or eight inputs required.");
+                          "Four or five inputs required.");
     }
     if (nlhs != 1) {
         mexErrMsgIdAndTxt("eikonalField:nlhs",
@@ -69,45 +70,38 @@ void mexFunction(int nlhs, mxArray* plhs[],
                           "Slowness must be a two-dimensional matrix.");
     }
 
-    requireRealScalar(prhs[1], "eikonalField:s0",
-                      "s0 must be a real scalar.");
-    requireRealScalar(prhs[2], "eikonalField:dx",
+    requireRealScalar(prhs[1], "eikonalField:dx",
                       "dx must be a real scalar.");
-    requireRealScalar(prhs[3], "eikonalField:centre",
-                      "cx and cy must be real scalars.");
-    requireRealScalar(prhs[4], "eikonalField:centre",
-                      "cx and cy must be real scalars.");
-    requireVector(prhs[5], "eikonalField:sources",
-                  "sx and sy must be real double vectors.");
-    requireVector(prhs[6], "eikonalField:sources",
-                  "sx and sy must be real double vectors.");
+    requireTwoElementVector(prhs[2], "eikonalField:centre",
+                            "Centre must be a real two-element vector [cx cy].");
 
-    const std::size_t nSources = mxGetNumberOfElements(prhs[5]);
+    requireRealDouble(prhs[3], "eikonalField:sources",
+                      "Sources must be a real double n-by-2 matrix [sx sy].");
+    if (mxGetNumberOfDimensions(prhs[3]) != 2 || mxGetN(prhs[3]) != 2) {
+        mexErrMsgIdAndTxt("eikonalField:sourceDimensions",
+                          "Sources must be an n-by-2 matrix [sx sy].");
+    }
+
+    const std::size_t nSources = mxGetM(prhs[3]);
     if (nSources == 0) {
         mexErrMsgIdAndTxt("eikonalField:sources",
                           "At least one source is required.");
     }
-    if (mxGetNumberOfElements(prhs[6]) != nSources) {
-        mexErrMsgIdAndTxt("eikonalField:sourceDimensions",
-                          "sx and sy must contain the same number of sources.");
-    }
 
-    // Read s0 only to preserve and validate the historical calling convention.
-    // It is not used by the numerical solver.
-    (void)mxGetScalar(prhs[1]);
-
-    const double dx = mxGetScalar(prhs[2]);
-    const double cx = mxGetScalar(prhs[3]);
-    const double cy = mxGetScalar(prhs[4]);
+    const double dx = mxGetScalar(prhs[1]);
+    const double* centre = mxGetPr(prhs[2]);
+    const double cx = centre[0];
+    const double cy = centre[1];
     const double* slowness = mxGetPr(prhs[0]);
-    const double* sourceX = mxGetPr(prhs[5]);
-    const double* sourceY = mxGetPr(prhs[6]);
+    const double* sources = mxGetPr(prhs[3]);
+    const double* sourceX = sources;
+    const double* sourceY = sources + nSources;
 
     eikonal::Order order = eikonal::Order::Second;
-    if (nrhs == 8) {
-        requireRealScalar(prhs[7], "eikonalField:order",
+    if (nrhs == 5) {
+        requireRealScalar(prhs[4], "eikonalField:order",
                           "Order must be a real scalar with value 1 or 2.");
-        const double orderValue = mxGetScalar(prhs[7]);
+        const double orderValue = mxGetScalar(prhs[4]);
         if (orderValue == 1.) {
             order = eikonal::Order::First;
         } else if (orderValue == 2.) {

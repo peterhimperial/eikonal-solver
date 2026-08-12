@@ -17,6 +17,7 @@ rayReference = fullfile(thisDir, 'legacy_ray_project_reference.mat');
 
 results.eikonalOrder = testEikonalOrder(eikonalReference);
 results.eikonalRadial = testEikonalRadial();
+results.eikonalSource = testEikonalSourceInitialisation();
 results.eikonalLegacy = compareLegacyReference(eikonalReference);
 
 testEikonalValidation();

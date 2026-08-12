@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -23,10 +25,53 @@ enum class UpwindDirection {
 };
 
 constexpr double kUnsetTravelTime = 1e40;
-constexpr double kSourceTolerance = 1e-3;
-
 bool isKnown(NodeState state) {
     return state == NodeState::Accepted || state == NodeState::Source;
+}
+
+struct AxisBracket {
+    int lower;
+    int upper;
+    double upperWeight;
+};
+
+AxisBracket bracketCoordinate(double coordinate, double minimum,
+                              double spacing, int count) {
+    const double fractionalIndex = (coordinate - minimum) / spacing;
+    const double nearestIndex = std::round(fractionalIndex);
+    const double snapTolerance =
+        64. * std::numeric_limits<double>::epsilon() *
+        std::max(1., std::fabs(fractionalIndex));
+
+    if (std::fabs(fractionalIndex - nearestIndex) <= snapTolerance) {
+        const int index = std::clamp(static_cast<int>(nearestIndex), 0, count - 1);
+        return {index, index, 0.};
+    }
+
+    const int lower = std::clamp(static_cast<int>(std::floor(fractionalIndex)),
+                                 0, count - 2);
+    return {lower, lower + 1, fractionalIndex - static_cast<double>(lower)};
+}
+
+double interpolateSourceSlowness(const Grid2D& grid, const double* slowness,
+                                 const AxisBracket& xBracket,
+                                 const AxisBracket& yBracket) {
+    const double wx = xBracket.upperWeight;
+    const double wy = yBracket.upperWeight;
+    const int x0 = xBracket.lower;
+    const int x1 = xBracket.upper;
+    const int y0 = yBracket.lower;
+    const int y1 = yBracket.upper;
+
+    const double s00 = slowness[x0 + y0 * grid.nx];
+    const double s10 = slowness[x1 + y0 * grid.nx];
+    const double s01 = slowness[x0 + y1 * grid.nx];
+    const double s11 = slowness[x1 + y1 * grid.nx];
+
+    return (1. - wx) * (1. - wy) * s00 +
+           wx * (1. - wy) * s10 +
+           (1. - wx) * wy * s01 +
+           wx * wy * s11;
 }
 
 } // namespace
@@ -56,8 +101,6 @@ SolveStatus solve(const Grid2D& grid, const double* slowness,
     const int nx = grid.nx;
     const int ny = grid.ny;
     const double dx = grid.dx;
-    const double cx = grid.cx;
-    const double cy = grid.cy;
     const int nNodes = nx * ny;
     for (int node = 0; node < nNodes; ++node) {
         travelTimes[node] = kUnsetTravelTime;
@@ -66,38 +109,58 @@ SolveStatus solve(const Grid2D& grid, const double* slowness,
     IndexedMinHeap heap(static_cast<std::size_t>(nNodes));
     std::vector<NodeState> state(static_cast<std::size_t>(nNodes), NodeState::Unset);
 
-    const double midX = static_cast<double>(nx - 1) / 2;
-    const double midY = static_cast<double>(ny - 1) / 2;
+    const AxisBracket xBracket =
+        bracketCoordinate(sourceX, grid.minX(), dx, nx);
+    const AxisBracket yBracket =
+        bracketCoordinate(sourceY, grid.minY(), dx, ny);
+    const double sourceSlowness =
+        interpolateSourceSlowness(grid, slowness, xBracket, yBracket);
 
-    const int sourceGridX = std::floor((sourceX - cx) / dx + midX + 0.5e-3);
-    const int sourceGridY = std::floor((sourceY - cy) / dx + midY + 0.5e-3);
+    int xIndices[3];
+    int yIndices[3];
+    int nX = 0;
+    int nY = 0;
 
-    // If the source lies on a grid line, initialise nodes on both sides of it.
-    int xOffsetMin = 0;
-    if (((sourceX - cx) / dx + midX + 0.5e-3 - sourceGridX) < kSourceTolerance) {
-        xOffsetMin = -1;
-    }
-    int yOffsetMin = 0;
-    if (((sourceY - cy) / dx + midY + 0.5e-3 - sourceGridY) < kSourceTolerance) {
-        yOffsetMin = -1;
-    }
-
-    for (int xOffset = xOffsetMin; xOffset < 2; ++xOffset) {
-        const int gridX = sourceGridX + xOffset;
-        for (int yOffset = yOffsetMin; yOffset < 2; ++yOffset) {
-            const int gridY = sourceGridY + yOffset;
-            if (gridX < 0 || gridX >= nx || gridY < 0 || gridY >= ny) {
-                continue;
+    if (xBracket.lower == xBracket.upper) {
+        for (int x = xBracket.lower - 1; x <= xBracket.lower + 1; ++x) {
+            if (x >= 0 && x < nx) {
+                xIndices[nX++] = x;
             }
+        }
+    } else {
+        xIndices[nX++] = xBracket.lower;
+        xIndices[nX++] = xBracket.upper;
+    }
 
-            const double xPos = (gridX - midX) * dx + cx;
-            const double yPos = (gridY - midY) * dx + cy;
+    if (yBracket.lower == yBracket.upper) {
+        for (int y = yBracket.lower - 1; y <= yBracket.lower + 1; ++y) {
+            if (y >= 0 && y < ny) {
+                yIndices[nY++] = y;
+            }
+        }
+    } else {
+        yIndices[nY++] = yBracket.lower;
+        yIndices[nY++] = yBracket.upper;
+    }
+
+    // Treat the slowness field as nodal data. Off-grid sources seed the
+    // corners of their containing cell. If a source lies exactly on a grid
+    // line, include the adjacent node on each side as a small local source
+    // stencil; this reduces the point-source discretisation error without
+    // allowing second-order stencils to use these fixed source values.
+    for (int ix = 0; ix < nX; ++ix) {
+        const int gridX = xIndices[ix];
+        for (int iy = 0; iy < nY; ++iy) {
+            const int gridY = yIndices[iy];
             const int node = gridX + gridY * nx;
-            const double localSlowness = slowness[node];
-            const double travelTime =
-                std::sqrt((xPos - sourceX) * (xPos - sourceX) +
-                          (yPos - sourceY) * (yPos - sourceY)) *
-                localSlowness;
+            const double xPos = grid.xCoordinate(gridX);
+            const double yPos = grid.yCoordinate(gridY);
+            const double deltaX = xPos - sourceX;
+            const double deltaY = yPos - sourceY;
+            const double distance = std::sqrt(deltaX * deltaX + deltaY * deltaY);
+            const double averageSlowness =
+                0.5 * (sourceSlowness + slowness[node]);
+            const double travelTime = distance * averageSlowness;
 
             travelTimes[node] = travelTime;
             state[node] = NodeState::Source;

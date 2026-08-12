@@ -32,6 +32,16 @@ struct Grid2D {
         return cy + static_cast<double>(ny - 1) * dx / 2.;
     }
 
+    double xCoordinate(int index) const noexcept {
+        return cx + (static_cast<double>(index) -
+                     static_cast<double>(nx - 1) / 2.) * dx;
+    }
+
+    double yCoordinate(int index) const noexcept {
+        return cy + (static_cast<double>(index) -
+                     static_cast<double>(ny - 1) / 2.) * dx;
+    }
+
     bool contains(double x, double y) const noexcept {
         return x >= minX() && x <= maxX() &&
                y >= minY() && y <= maxY();

@@ -11,10 +11,8 @@ r0 = 50e-3;
 dx = 10e-3;
 nx = 41;
 ny = 41;
-cx = 0;
-cy = 0;
-sx = 0;
-sy = 0;
+centre = [0 0];
+source = [0 0];
 
 gx = ((1:nx) - (nx+1)/2) * dx;
 gy = ((1:ny) - (ny+1)/2) * dx;
@@ -25,8 +23,8 @@ q = max(r-r0, 0);
 slowness = s0 * (1 + 20*q.^2);
 analytic = s0 * (r + (20/3)*q.^3);
 
-first = eikonalField(slowness, s0, dx, cx, cy, sx, sy, 1);
-second = eikonalField(slowness, s0, dx, cx, cy, sx, sy, 2);
+first = eikonalField(slowness, dx, centre, source, 1);
+second = eikonalField(slowness, dx, centre, source, 2);
 
 errorFirst = first - analytic;
 errorSecond = second - analytic;
