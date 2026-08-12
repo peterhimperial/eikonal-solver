@@ -18,6 +18,11 @@ enum class SolveStatus {
     QuadraticFailure
 };
 
+struct BatchSolveResult {
+    SolveStatus status;
+    int sourceIndex;
+};
+
 // Validate slowness values on an already-defined grid.
 // Throws std::invalid_argument if an input is invalid.
 void validateSlowness(const Grid2D& grid, const double* slowness);
@@ -30,6 +35,15 @@ SolveStatus solve(const Grid2D& grid, const double* slowness,
                   double sourceX, double sourceY,
                   double* travelTimes,
                   Order order = Order::Second);
+
+// Solve independent travel-time fields for multiple sources. Output fields are
+// source-last: field(ix, iy, source) is stored at
+// ix + nx * (iy + ny * source). sourceX and sourceY each contain nSources
+// values. sourceIndex is zero-based and is -1 on success.
+BatchSolveResult solveMany(const Grid2D& grid, const double* slowness,
+                           const double* sourceX, const double* sourceY,
+                           int nSources, double* travelTimes,
+                           Order order = Order::Second);
 
 } // namespace eikonal
 

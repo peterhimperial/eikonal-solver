@@ -1,3 +1,4 @@
+#include <limits>
 #include <stdexcept>
 
 #include "rayProject.h"
@@ -19,10 +20,21 @@ void requireRealScalar(const mxArray* value, const char* id, const char* message
     }
 }
 
-void requireVector(const mxArray* value, const char* id, const char* message) {
+void requireTwoElementVector(const mxArray* value, const char* id,
+                             const char* message) {
     requireRealDouble(value, id, message);
     if (mxGetNumberOfDimensions(value) > 2 ||
+        mxGetNumberOfElements(value) != 2 ||
         (mxGetM(value) != 1 && mxGetN(value) != 1)) {
+        mexErrMsgIdAndTxt(id, "%s", message);
+    }
+}
+
+void requirePointArray(const mxArray* value, const char* id,
+                       const char* message) {
+    requireRealDouble(value, id, message);
+    if (mxGetNumberOfDimensions(value) != 2 || mxGetN(value) != 2 ||
+        mxGetM(value) == 0) {
         mexErrMsgIdAndTxt(id, "%s", message);
     }
 }
@@ -46,71 +58,87 @@ const char* statusMessage(eikonal::ProjectionStatus status) {
 
 void mexFunction(int nlhs, mxArray* plhs[],
                  int nrhs, const mxArray* prhs[]) {
-    // Inputs: dist, dx, cx, cy, ds, sx, sy, rx, ry, projMat
-    if (nrhs != 10) {
-        mexErrMsgIdAndTxt("rayProject:nrhs", "Ten inputs required.");
+    // Inputs: travelTimes, dx, centre, sources, receivers, residuals, ds
+    // Spatial arrays are x-first: travelTimes(ix, iy, source).
+    // centre is [cx cy]; sources and receivers are n-by-2 arrays [x y].
+    if (nrhs != 7) {
+        mexErrMsgIdAndTxt("rayProject:nrhs", "Seven inputs required.");
     }
     if (nlhs != 1) {
         mexErrMsgIdAndTxt("rayProject:nlhs", "One output required.");
     }
 
-    requireRealDouble(prhs[0], "rayProject:distType",
+    requireRealDouble(prhs[0], "rayProject:travelTimesType",
                       "Travel-time fields must be a real double array.");
     const mwSize nDimensions = mxGetNumberOfDimensions(prhs[0]);
     if (nDimensions < 2 || nDimensions > 3) {
-        mexErrMsgIdAndTxt("rayProject:distDimensions",
-                          "Travel-time fields must be a 2-D or 3-D array.");
+        mexErrMsgIdAndTxt("rayProject:travelTimesDimensions",
+                          "Travel-time fields must have size nx-by-ny or nx-by-ny-by-nSources.");
     }
 
     requireRealScalar(prhs[1], "rayProject:dx", "dx must be a real scalar.");
-    requireRealScalar(prhs[2], "rayProject:cx", "cx must be a real scalar.");
-    requireRealScalar(prhs[3], "rayProject:cy", "cy must be a real scalar.");
-    requireRealScalar(prhs[4], "rayProject:ds", "ds must be a real scalar.");
-    requireVector(prhs[5], "rayProject:sx", "sx must be a real double vector.");
-    requireVector(prhs[6], "rayProject:sy", "sy must be a real double vector.");
-    requireVector(prhs[7], "rayProject:rx", "rx must be a real double vector.");
-    requireVector(prhs[8], "rayProject:ry", "ry must be a real double vector.");
-    requireRealDouble(prhs[9], "rayProject:projMatType",
-                      "projMat must be a real double matrix.");
-    if (mxGetNumberOfDimensions(prhs[9]) != 2) {
-        mexErrMsgIdAndTxt("rayProject:projMatDimensions",
-                          "projMat must be a two-dimensional matrix.");
+    requireTwoElementVector(prhs[2], "rayProject:centre",
+                            "Centre must be a real two-element vector [cx cy].");
+    requirePointArray(prhs[3], "rayProject:sourceDimensions",
+                      "Sources must be a non-empty nSources-by-2 matrix [x y].");
+    requirePointArray(prhs[4], "rayProject:receiverDimensions",
+                      "Receivers must be a non-empty nReceivers-by-2 matrix [x y].");
+    requireRealDouble(prhs[5], "rayProject:residualType",
+                      "Residuals must be a real double matrix.");
+    if (mxGetNumberOfDimensions(prhs[5]) != 2) {
+        mexErrMsgIdAndTxt("rayProject:residualDimensions",
+                          "Residuals must have size nReceivers-by-nSources.");
     }
+    requireRealScalar(prhs[6], "rayProject:ds", "ds must be a real scalar.");
 
     const mwSize* dimensions = mxGetDimensions(prhs[0]);
-    const int nx = static_cast<int>(dimensions[0]);
-    const int ny = static_cast<int>(dimensions[1]);
+    const mwSize nxSize = dimensions[0];
+    const mwSize nySize = dimensions[1];
+    const mwSize nSourcesSize = mxGetM(prhs[3]);
+    const mwSize nReceiversSize = mxGetM(prhs[4]);
+    const mwSize nTravelFieldsSize = nDimensions < 3 ? 1 : dimensions[2];
+
+    if (nxSize > static_cast<mwSize>(std::numeric_limits<int>::max()) ||
+        nySize > static_cast<mwSize>(std::numeric_limits<int>::max()) ||
+        nSourcesSize > static_cast<mwSize>(std::numeric_limits<int>::max()) ||
+        nReceiversSize > static_cast<mwSize>(std::numeric_limits<int>::max())) {
+        mexErrMsgIdAndTxt("rayProject:dimensions",
+                          "Array dimensions are too large for this solver.");
+    }
+
+    if (nTravelFieldsSize != nSourcesSize) {
+        mexErrMsgIdAndTxt("rayProject:travelTimesDimensions",
+                          "The source-last travel-time dimension must equal nSources.");
+    }
+    if (mxGetM(prhs[5]) != nReceiversSize || mxGetN(prhs[5]) != nSourcesSize) {
+        mexErrMsgIdAndTxt("rayProject:residualDimensions",
+                          "Residuals must have size nReceivers-by-nSources.");
+    }
+
+    const int nx = static_cast<int>(nxSize);
+    const int ny = static_cast<int>(nySize);
+    const int nSources = static_cast<int>(nSourcesSize);
+    const int nReceivers = static_cast<int>(nReceiversSize);
     const double dx = mxGetScalar(prhs[1]);
-    const double cx = mxGetScalar(prhs[2]);
-    const double cy = mxGetScalar(prhs[3]);
-    const eikonal::Grid2D grid{nx, ny, dx, cx, cy};
-    const int nTravelFields = nDimensions < 3 ? 1 : static_cast<int>(dimensions[2]);
-    const int nSources = static_cast<int>(mxGetNumberOfElements(prhs[5]));
-    const int nReceivers = static_cast<int>(mxGetNumberOfElements(prhs[7]));
+    const double* centre = mxGetPr(prhs[2]);
+    const eikonal::Grid2D grid{nx, ny, dx, centre[0], centre[1]};
 
-    if (mxGetNumberOfElements(prhs[6]) != static_cast<mwSize>(nSources)) {
-        mexErrMsgIdAndTxt("rayProject:sourceDimensions",
-                          "sx and sy must contain the same number of elements.");
-    }
-    if (mxGetNumberOfElements(prhs[8]) != static_cast<mwSize>(nReceivers)) {
-        mexErrMsgIdAndTxt("rayProject:receiverDimensions",
-                          "rx and ry must contain the same number of elements.");
-    }
-    if (mxGetM(prhs[9]) != static_cast<mwSize>(nReceivers) ||
-        mxGetN(prhs[9]) != static_cast<mwSize>(nSources)) {
-        mexErrMsgIdAndTxt("rayProject:projMatDimensions",
-                          "projMat must have size nReceivers by nSources.");
-    }
+    const double* sources = mxGetPr(prhs[3]);
+    const double* sourceX = sources;
+    const double* sourceY = sources + nSources;
+    const double* receivers = mxGetPr(prhs[4]);
+    const double* receiverX = receivers;
+    const double* receiverY = receivers + nReceivers;
 
-    plhs[0] = mxCreateDoubleMatrix(nx, ny, mxREAL);
+    plhs[0] = mxCreateDoubleMatrix(nxSize, nySize, mxREAL);
 
     try {
         const eikonal::ProjectionStatus status = eikonal::projectRays(
-            grid, mxGetScalar(prhs[4]),
-            mxGetPr(prhs[0]), nTravelFields,
-            mxGetPr(prhs[5]), mxGetPr(prhs[6]), nSources,
-            mxGetPr(prhs[7]), mxGetPr(prhs[8]), nReceivers,
-            mxGetPr(prhs[9]), mxGetPr(plhs[0]));
+            grid, mxGetScalar(prhs[6]),
+            mxGetPr(prhs[0]), nSources,
+            sourceX, sourceY, nSources,
+            receiverX, receiverY, nReceivers,
+            mxGetPr(prhs[5]), mxGetPr(plhs[0]));
 
         if (status != eikonal::ProjectionStatus::Success) {
             mexErrMsgIdAndTxt("rayProject:solver", "%s", statusMessage(status));

@@ -4,6 +4,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include <omp.h>
+
 #include "eikonalField.h"
 #include "indexedMinHeap.h"
 
@@ -384,6 +386,40 @@ SolveStatus solve(const Grid2D& grid, const double* slowness,
     } while (true);
 
     return SolveStatus::Success;
+}
+
+BatchSolveResult solveMany(const Grid2D& grid, const double* slowness,
+                           const double* sourceX, const double* sourceY,
+                           int nSources, double* travelTimes, Order order) {
+    validateSlowness(grid, slowness);
+    if (sourceX == nullptr || sourceY == nullptr || travelTimes == nullptr) {
+        throw std::invalid_argument("Source and output pointers must not be null.");
+    }
+    if (nSources < 1) {
+        throw std::invalid_argument("At least one source is required.");
+    }
+
+    for (int source = 0; source < nSources; ++source) {
+        validateSource(grid, sourceX[source], sourceY[source]);
+    }
+
+    std::vector<SolveStatus> status(
+        static_cast<std::size_t>(nSources), SolveStatus::Success);
+    const std::size_t nNodes = grid.nodeCount();
+
+    #pragma omp parallel for schedule(dynamic)
+    for (int source = 0; source < nSources; ++source) {
+        status[static_cast<std::size_t>(source)] = solve(
+            grid, slowness, sourceX[source], sourceY[source],
+            travelTimes + nNodes * static_cast<std::size_t>(source), order);
+    }
+
+    for (int source = 0; source < nSources; ++source) {
+        if (status[static_cast<std::size_t>(source)] != SolveStatus::Success) {
+            return {status[static_cast<std::size_t>(source)], source};
+        }
+    }
+    return {SolveStatus::Success, -1};
 }
 
 } // namespace eikonal

@@ -1,6 +1,5 @@
 #include <limits>
 #include <stdexcept>
-#include <vector>
 
 #include "eikonalField.h"
 #include "matrix.h"
@@ -54,6 +53,7 @@ void mexFunction(int nlhs, mxArray* plhs[],
                  int nrhs, const mxArray* prhs[]) {
     // Inputs: slowness, dx, centre, sources [, order]
     // centre is [cx cy]; sources is an nSources-by-2 array [sx sy].
+    // Output is x-first/source-last: travelTimes(ix, iy, source).
     if (nrhs != 4 && nrhs != 5) {
         mexErrMsgIdAndTxt("eikonalField:nrhs",
                           "Four or five inputs required.");
@@ -115,22 +115,14 @@ void mexFunction(int nlhs, mxArray* plhs[],
     const mwSize nxSize = mxGetM(prhs[0]);
     const mwSize nySize = mxGetN(prhs[0]);
     if (nxSize > static_cast<mwSize>(std::numeric_limits<int>::max()) ||
-        nySize > static_cast<mwSize>(std::numeric_limits<int>::max())) {
+        nySize > static_cast<mwSize>(std::numeric_limits<int>::max()) ||
+        nSources > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         mexErrMsgIdAndTxt("eikonalField:slownessDimensions",
-                          "Slowness grid dimensions are too large for this solver.");
+                          "Grid or source dimensions are too large for this solver.");
     }
     const int nx = static_cast<int>(nxSize);
     const int ny = static_cast<int>(nySize);
     const eikonal::Grid2D grid{nx, ny, dx, cx, cy};
-
-    try {
-        eikonal::validateSlowness(grid, slowness);
-        for (std::size_t source = 0; source < nSources; ++source) {
-            eikonal::validateSource(grid, sourceX[source], sourceY[source]);
-        }
-    } catch (const std::invalid_argument& error) {
-        mexErrMsgIdAndTxt("eikonalField:invalidInput", "%s", error.what());
-    }
 
     const mwSize dims[3] = {
         static_cast<mwSize>(nx),
@@ -140,23 +132,17 @@ void mexFunction(int nlhs, mxArray* plhs[],
     plhs[0] = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
     double* allFields = mxGetPr(plhs[0]);
 
-    std::vector<eikonal::SolveStatus> status(
-        nSources, eikonal::SolveStatus::Success);
-
-    #pragma omp parallel for schedule(dynamic)
-    for (mwIndex source = 0; source < static_cast<mwIndex>(nSources); ++source) {
-        double* output = allFields + static_cast<std::size_t>(nx) * ny * source;
-        status[source] = eikonal::solve(grid, slowness,
-                                        sourceX[source], sourceY[source],
-                                        output, order);
-    }
-
-    for (std::size_t source = 0; source < nSources; ++source) {
-        if (status[source] != eikonal::SolveStatus::Success) {
+    try {
+        const eikonal::BatchSolveResult result = eikonal::solveMany(
+            grid, slowness, sourceX, sourceY, static_cast<int>(nSources),
+            allFields, order);
+        if (result.status != eikonal::SolveStatus::Success) {
             mexErrMsgIdAndTxt("eikonalField:solverFailure",
                               "Source %d failed: %s",
-                              static_cast<int>(source + 1),
-                              solverStatusMessage(status[source]));
+                              result.sourceIndex + 1,
+                              solverStatusMessage(result.status));
         }
+    } catch (const std::invalid_argument& error) {
+        mexErrMsgIdAndTxt("eikonalField:invalidInput", "%s", error.what());
     }
 }

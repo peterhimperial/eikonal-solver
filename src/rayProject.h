@@ -13,8 +13,9 @@ enum class ProjectionStatus {
 };
 
 // Project all residuals back along rays defined by travel-time gradients.
-// Arrays use MATLAB/Fortran ordering: each nx-by-ny travel-time field is
-// contiguous, and residuals are indexed receiver + source*nReceivers.
+// Spatial fields are x-first and source-last. A travel-time sample at
+// (ix, iy, source) is stored at ix + nx * (iy + ny * source). Residuals are
+// stored receiver-first/source-last: receiver + nReceivers * source.
 // Throws std::invalid_argument for invalid physical/numerical inputs.
 ProjectionStatus projectRays(
     const Grid2D& grid, double ds,

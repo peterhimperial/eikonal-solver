@@ -19,6 +19,9 @@ default1 = solveCase(ref.case1, []);
 second1 = solveCase(ref.case1, 2);
 first1 = solveCase(ref.case1, 1);
 
+assert(isequal(size(second1), [size(ref.case1.slowness) numel(ref.case1.sx)]), ...
+    'Travel-time output must have size [nx ny nSources].');
+
 default2 = solveCase(ref.case2, []);
 second2 = solveCase(ref.case2, 2);
 

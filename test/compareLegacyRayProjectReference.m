@@ -7,9 +7,11 @@ if nargin < 1
 end
 
 reference = load(filename);
-actual = rayProject(reference.dist, reference.dx, reference.cx, ...
-    reference.cy, reference.ds, reference.sx, reference.sy, ...
-    reference.rx, reference.ry, reference.projMat);
+centre = [reference.cx reference.cy];
+sources = [reference.sx(:) reference.sy(:)];
+receivers = [reference.rx(:) reference.ry(:)];
+actual = rayProject(reference.dist, reference.dx, centre, sources, ...
+    receivers, reference.projMat, reference.ds);
 
 difference = actual - reference.projectedField;
 stats.maxAbs = max(abs(difference(:)));

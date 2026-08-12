@@ -30,9 +30,9 @@ void validateInputs(
     if (nSources < 1 || nReceivers < 1) {
         throw std::invalid_argument("At least one source and one receiver are required.");
     }
-    if (nTravelFields < nSources) {
+    if (nTravelFields != nSources) {
         throw std::invalid_argument(
-            "Number of travel-time fields must be at least the number of sources.");
+            "Number of travel-time fields must equal the number of sources.");
     }
     if (travelTimes == nullptr || sourceX == nullptr || sourceY == nullptr ||
         receiverX == nullptr || receiverY == nullptr || residuals == nullptr ||

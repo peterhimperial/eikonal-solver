@@ -45,21 +45,43 @@ where:
 - `dx` is the uniform grid spacing;
 - `centre = [cx cy]` is the physical coordinate of the grid centre;
 - `sources` is an `nSources`-by-2 array `[sx sy]`;
-- `order` is `1` or `2`, with second order used by default.
+- `order` is `1` or `2`, with second order used by default;
+- `t` has size `nx`-by-`ny`-by-`nSources` (source-last).
 
 The old `s0` argument has been removed. Local source initialisation is derived
 from the nodal slowness field itself. For an off-grid source, slowness is
 bilinearly interpolated to the source position and averaged with the relevant
 neighbouring-node value over each short source-to-node segment.
 
-Ray projection currently uses:
+Ray projection uses:
 
 ```matlab
-projection = rayProject(dist, dx, cx, cy, ds, sx, sy, rx, ry, projMat)
+projection = rayProject(travelTimes, dx, centre, sources, receivers, residuals, ds)
 ```
+
+where `travelTimes` has size `nx`-by-`ny`-by-`nSources`, `receivers` is
+`nReceivers`-by-2, and `residuals` has size `nReceivers`-by-`nSources`.
+For one source, MATLAB may display the travel-time array as two-dimensional
+because the trailing singleton dimension is suppressed.
 
 Sources and receivers are checked against the node-centred grid extent.
 Invalid grid spacing, non-finite inputs and non-positive slowness are rejected.
+
+## Data convention
+
+Spatial fields are always **x-first**. This is a coordinate convention, not
+MATLAB matrix row/column semantics:
+
+- `field(ix, iy)` is the value at `x(ix), y(iy)`;
+- spatial fields have size `nx`-by-`ny`;
+- multi-source fields are source-last, with size `nx`-by-`ny`-by-`nSources`;
+- points are rows `[x y]`, so sources and receivers have size `n`-by-2;
+- residual data are receiver-first/source-last, with size
+  `nReceivers`-by-`nSources`.
+
+The C++ storage convention is the direct linear equivalent:
+`ix + nx * (iy + ny * source)`. This convention is shared by all language
+bindings.
 
 ## Tests
 
