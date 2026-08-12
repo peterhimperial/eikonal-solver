@@ -1,13 +1,76 @@
 # eikonal_solver
 
-ekionalField.m and rayProject.m files are just 'dummy' matlab scripts to provide help - the inputs match the mex files.
+A small C++ fast-marching eikonal solver with MATLAB MEX interfaces, together
+with ray-based backprojection along travel-time gradients.
 
-src/ contains the source code - you can compile with 'setupWin.m' and 'setupLin.m'.  You will need to be able to create mex files to be able to do this.
-test/ contains some test code. This is not the neatest, but could be useful to get started.
+The numerical kernels live in `src/` and do not depend on MATLAB. MATLAB is
+used only by the two MEX gateway files.
 
-Note that this is not 'production' level code - it is fairly easy to break. However, some general pointers:
-You should make sure that all your points lie inside the domain given by the grid. 
-There can be problems if you have very large contrasts.
-Large contrasts close to the sources can be problematic too. 
+## Requirements
 
-I think there is higher order capability in here, but I may have switched it off by default, because it can cause problems. 
+- MATLAB with a configured C++ MEX compiler (`mex -setup C++`)
+- C++17
+- OpenMP
+
+The supplied build function currently supports Linux with a GCC-compatible
+compiler and Windows with Microsoft Visual C++.
+
+## Build
+
+From the repository root in MATLAB:
+
+```matlab
+buildMex
+```
+
+This builds:
+
+- `eikonalField.<mexext>`
+- `rayProject.<mexext>`
+
+in the repository root. Generated MEX files are ignored by Git.
+
+## MATLAB interface
+
+The historical eikonal interface is retained for compatibility:
+
+```matlab
+t = eikonalField(slowness, s0, dx, cx, cy, sx, sy)
+t = eikonalField(slowness, s0, dx, cx, cy, sx, sy, order)
+```
+
+`order` is `1` or `2`, with second order used by default. The `s0` argument is
+historical and is currently unused by the numerical solver; it is retained so
+existing MATLAB code continues to run.
+
+Ray projection uses:
+
+```matlab
+projection = rayProject(dist, dx, cx, cy, ds, sx, sy, rx, ry, projMat)
+```
+
+Sources and receivers are checked against the node-centred grid extent.
+Invalid grid spacing, non-finite inputs and non-positive slowness are rejected.
+
+## Tests
+
+The repository contains frozen legacy references as well as analytic and input
+validation tests. After building, run:
+
+```matlab
+addpath test
+results = runAllTests;
+```
+
+`runAllTests` also verifies that MATLAB is actually resolving `eikonalField`
+and `rayProject` to the MEX binaries built in this repository, rather than to a
+shadowing copy elsewhere on the path.
+
+## Layout
+
+- `src/` — C++ numerical kernels and MATLAB MEX gateways
+- `test/` — regression, analytic and validation tests
+- `buildMex.m` — MATLAB build entry point
+
+The next interface layer can therefore call the same C++ kernels without
+replicating the numerical implementation.
