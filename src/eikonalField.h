@@ -1,12 +1,16 @@
 #ifndef EIKONAL_FIELD_H
 #define EIKONAL_FIELD_H
 
-enum class EikonalOrder {
+#include "grid2D.h"
+
+namespace eikonal {
+
+enum class Order {
     First = 1,
     Second = 2
 };
 
-enum class EikonalStatus {
+enum class SolveStatus {
     Success = 0,
     NoSourceNodes,
     NoKnownNeighbours,
@@ -14,20 +18,19 @@ enum class EikonalStatus {
     QuadraticFailure
 };
 
-// Validate physical/numerical grid inputs shared by all language interfaces.
+// Validate slowness values on an already-defined grid.
 // Throws std::invalid_argument if an input is invalid.
-void validateEikonalGrid(int nx, int ny, double dx, double cx, double cy,
-                         const double* slowness);
+void validateSlowness(const Grid2D& grid, const double* slowness);
 
 // Validate a source position against the node-centred grid extent.
 // Throws std::invalid_argument if the source is invalid or outside the grid.
-void validateEikonalSource(int nx, int ny, double dx, double cx, double cy,
-                           double sourceX, double sourceY);
+void validateSource(const Grid2D& grid, double sourceX, double sourceY);
 
-EikonalStatus eikonalField(int nx, int ny, double dx, double cx, double cy,
-                           const double* slowness,
-                           double sourceX, double sourceY,
-                           double* travelTimes,
-                           EikonalOrder order = EikonalOrder::Second);
+SolveStatus solve(const Grid2D& grid, const double* slowness,
+                  double sourceX, double sourceY,
+                  double* travelTimes,
+                  Order order = Order::Second);
+
+} // namespace eikonal
 
 #endif // EIKONAL_FIELD_H

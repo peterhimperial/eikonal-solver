@@ -30,17 +30,17 @@ void requireVector(const mxArray* value, const char* id, const char* message) {
     }
 }
 
-const char* solverStatusMessage(EikonalStatus status) {
+const char* solverStatusMessage(eikonal::SolveStatus status) {
     switch (status) {
-    case EikonalStatus::Success:
+    case eikonal::SolveStatus::Success:
         return "";
-    case EikonalStatus::NoSourceNodes:
+    case eikonal::SolveStatus::NoSourceNodes:
         return "No source nodes could be initialised.";
-    case EikonalStatus::NoKnownNeighbours:
+    case eikonal::SolveStatus::NoKnownNeighbours:
         return "Fast marching update found no accepted upwind neighbour.";
-    case EikonalStatus::IterationLimit:
+    case eikonal::SolveStatus::IterationLimit:
         return "Fast marching exceeded its iteration limit.";
-    case EikonalStatus::QuadraticFailure:
+    case eikonal::SolveStatus::QuadraticFailure:
         return "Fast marching quadratic update failed.";
     default:
         return "Unknown eikonal solver failure.";
@@ -103,15 +103,15 @@ void mexFunction(int nlhs, mxArray* plhs[],
     const double* sourceX = mxGetPr(prhs[5]);
     const double* sourceY = mxGetPr(prhs[6]);
 
-    EikonalOrder order = EikonalOrder::Second;
+    eikonal::Order order = eikonal::Order::Second;
     if (nrhs == 8) {
         requireRealScalar(prhs[7], "eikonalField:order",
                           "Order must be a real scalar with value 1 or 2.");
         const double orderValue = mxGetScalar(prhs[7]);
         if (orderValue == 1.) {
-            order = EikonalOrder::First;
+            order = eikonal::Order::First;
         } else if (orderValue == 2.) {
-            order = EikonalOrder::Second;
+            order = eikonal::Order::Second;
         } else {
             mexErrMsgIdAndTxt("eikonalField:order",
                               "Order must be 1 or 2.");
@@ -127,12 +127,12 @@ void mexFunction(int nlhs, mxArray* plhs[],
     }
     const int nx = static_cast<int>(nxSize);
     const int ny = static_cast<int>(nySize);
+    const eikonal::Grid2D grid{nx, ny, dx, cx, cy};
 
     try {
-        validateEikonalGrid(nx, ny, dx, cx, cy, slowness);
+        eikonal::validateSlowness(grid, slowness);
         for (std::size_t source = 0; source < nSources; ++source) {
-            validateEikonalSource(nx, ny, dx, cx, cy,
-                                  sourceX[source], sourceY[source]);
+            eikonal::validateSource(grid, sourceX[source], sourceY[source]);
         }
     } catch (const std::invalid_argument& error) {
         mexErrMsgIdAndTxt("eikonalField:invalidInput", "%s", error.what());
@@ -146,18 +146,19 @@ void mexFunction(int nlhs, mxArray* plhs[],
     plhs[0] = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
     double* allFields = mxGetPr(plhs[0]);
 
-    std::vector<EikonalStatus> status(nSources, EikonalStatus::Success);
+    std::vector<eikonal::SolveStatus> status(
+        nSources, eikonal::SolveStatus::Success);
 
     #pragma omp parallel for schedule(dynamic)
     for (mwIndex source = 0; source < static_cast<mwIndex>(nSources); ++source) {
         double* output = allFields + static_cast<std::size_t>(nx) * ny * source;
-        status[source] = eikonalField(nx, ny, dx, cx, cy, slowness,
-                                     sourceX[source], sourceY[source],
-                                     output, order);
+        status[source] = eikonal::solve(grid, slowness,
+                                        sourceX[source], sourceY[source],
+                                        output, order);
     }
 
     for (std::size_t source = 0; source < nSources; ++source) {
-        if (status[source] != EikonalStatus::Success) {
+        if (status[source] != eikonal::SolveStatus::Success) {
             mexErrMsgIdAndTxt("eikonalField:solverFailure",
                               "Source %d failed: %s",
                               static_cast<int>(source + 1),

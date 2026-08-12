@@ -27,15 +27,15 @@ void requireVector(const mxArray* value, const char* id, const char* message) {
     }
 }
 
-const char* statusMessage(RayProjectStatus status) {
+const char* statusMessage(eikonal::ProjectionStatus status) {
     switch (status) {
-    case RayProjectStatus::Success:
+    case eikonal::ProjectionStatus::Success:
         return "";
-    case RayProjectStatus::ZeroGradient:
+    case eikonal::ProjectionStatus::ZeroGradient:
         return "Ray encountered a zero or invalid travel-time gradient.";
-    case RayProjectStatus::RayLeftGrid:
+    case eikonal::ProjectionStatus::RayLeftGrid:
         return "Ray left the travel-time grid while tracing towards its source.";
-    case RayProjectStatus::IterationLimit:
+    case eikonal::ProjectionStatus::IterationLimit:
         return "Ray tracing exceeded its iteration limit.";
     default:
         return "Unknown ray-projection failure.";
@@ -80,6 +80,10 @@ void mexFunction(int nlhs, mxArray* plhs[],
     const mwSize* dimensions = mxGetDimensions(prhs[0]);
     const int nx = static_cast<int>(dimensions[0]);
     const int ny = static_cast<int>(dimensions[1]);
+    const double dx = mxGetScalar(prhs[1]);
+    const double cx = mxGetScalar(prhs[2]);
+    const double cy = mxGetScalar(prhs[3]);
+    const eikonal::Grid2D grid{nx, ny, dx, cx, cy};
     const int nTravelFields = nDimensions < 3 ? 1 : static_cast<int>(dimensions[2]);
     const int nSources = static_cast<int>(mxGetNumberOfElements(prhs[5]));
     const int nReceivers = static_cast<int>(mxGetNumberOfElements(prhs[7]));
@@ -101,16 +105,14 @@ void mexFunction(int nlhs, mxArray* plhs[],
     plhs[0] = mxCreateDoubleMatrix(nx, ny, mxREAL);
 
     try {
-        const RayProjectStatus status = rayProject(
-            nx, ny,
-            mxGetScalar(prhs[1]), mxGetScalar(prhs[2]), mxGetScalar(prhs[3]),
-            mxGetScalar(prhs[4]),
+        const eikonal::ProjectionStatus status = eikonal::projectRays(
+            grid, mxGetScalar(prhs[4]),
             mxGetPr(prhs[0]), nTravelFields,
             mxGetPr(prhs[5]), mxGetPr(prhs[6]), nSources,
             mxGetPr(prhs[7]), mxGetPr(prhs[8]), nReceivers,
             mxGetPr(prhs[9]), mxGetPr(plhs[0]));
 
-        if (status != RayProjectStatus::Success) {
+        if (status != eikonal::ProjectionStatus::Success) {
             mexErrMsgIdAndTxt("rayProject:solver", "%s", statusMessage(status));
         }
     } catch (const std::invalid_argument& error) {

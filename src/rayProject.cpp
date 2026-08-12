@@ -2,64 +2,30 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #include <omp.h>
+
+namespace eikonal {
 
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kMaximumRaySteps = 10000;
 
-bool pointInsideGrid(int nx, int ny, double dx, double cx, double cy,
-                     double x, double y) {
-    const double halfWidth = static_cast<double>(nx - 1) * dx / 2.;
-    const double halfHeight = static_cast<double>(ny - 1) * dx / 2.;
-    const double minX = cx - halfWidth;
-    const double maxX = cx + halfWidth;
-    const double minY = cy - halfHeight;
-    const double maxY = cy + halfHeight;
-
-    return x >= minX && x <= maxX && y >= minY && y <= maxY;
-}
-
-void validatePoint(int nx, int ny, double dx, double cx, double cy,
-                   double x, double y, const char* description) {
-    if (!std::isfinite(x) || !std::isfinite(y)) {
-        throw std::invalid_argument(std::string(description) +
-                                    " coordinates must be finite.");
-    }
-    if (!pointInsideGrid(nx, ny, dx, cx, cy, x, y)) {
-        throw std::invalid_argument(std::string(description) +
-                                    " lies outside the travel-time grid.");
-    }
-}
-
 void validateInputs(
-    int nx, int ny, double dx, double cx, double cy, double ds,
+    const Grid2D& grid, double ds,
     const double* travelTimes, int nTravelFields,
     const double* sourceX, const double* sourceY, int nSources,
     const double* receiverX, const double* receiverY, int nReceivers,
     const double* residuals, double* projectedField) {
 
-    if (nx < 2 || ny < 2) {
-        throw std::invalid_argument("Travel-time grid must be at least 2 by 2.");
-    }
-    if (static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) >
-        static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        throw std::invalid_argument("Travel-time grid contains too many nodes.");
-    }
-    if (!std::isfinite(dx) || dx <= 0.) {
-        throw std::invalid_argument("Grid spacing dx must be finite and positive.");
-    }
+    validateGrid(grid);
+    const int nx = grid.nx;
+    const int ny = grid.ny;
     if (!std::isfinite(ds) || ds <= 0.) {
         throw std::invalid_argument("Ray step ds must be finite and positive.");
-    }
-    if (!std::isfinite(cx) || !std::isfinite(cy)) {
-        throw std::invalid_argument("Grid centre coordinates must be finite.");
     }
     if (nSources < 1 || nReceivers < 1) {
         throw std::invalid_argument("At least one source and one receiver are required.");
@@ -76,8 +42,7 @@ void validateInputs(
 
     const int nNodes = nx * ny;
     for (int source = 0; source < nSources; ++source) {
-        validatePoint(nx, ny, dx, cx, cy, sourceX[source], sourceY[source],
-                      "Source");
+        validatePoint(grid, sourceX[source], sourceY[source], "Source");
         const double* field = travelTimes + source * nNodes;
         for (int node = 0; node < nNodes; ++node) {
             if (!std::isfinite(field[node])) {
@@ -88,8 +53,7 @@ void validateInputs(
     }
 
     for (int receiver = 0; receiver < nReceivers; ++receiver) {
-        validatePoint(nx, ny, dx, cx, cy,
-                      receiverX[receiver], receiverY[receiver], "Receiver");
+        validatePoint(grid, receiverX[receiver], receiverY[receiver], "Receiver");
     }
 
     for (int source = 0; source < nSources; ++source) {
@@ -231,16 +195,22 @@ bool getGradient(double& gx, double& gy, double px, double py,
     return true;
 }
 
-RayProjectStatus projectSingleRay(
-    int nx, int ny, double dx, double cx, double cy, double ds,
+ProjectionStatus projectSingleRay(
+    const Grid2D& grid, double ds,
     double sourceX, double sourceY, double receiverX, double receiverY,
     const double* travelTimes, double residual, double* projectedField) {
 
+    const int nx = grid.nx;
+    const int ny = grid.ny;
+    const double dx = grid.dx;
+    const double cx = grid.cx;
+    const double cy = grid.cy;
+
     if (sourceX == receiverX && sourceY == receiverY) {
-        return RayProjectStatus::Success;
+        return ProjectionStatus::Success;
     }
     if (residual == 0.) {
-        return RayProjectStatus::Success;
+        return ProjectionStatus::Success;
     }
 
     const double mx = static_cast<double>(nx - 1) / 2.;
@@ -251,15 +221,15 @@ RayProjectStatus projectSingleRay(
     double previousGy = 0.;
 
     for (int rayStep = 0; rayStep <= kMaximumRaySteps; ++rayStep) {
-        if (!pointInsideGrid(nx, ny, dx, cx, cy, px, py)) {
-            return RayProjectStatus::RayLeftGrid;
+        if (!grid.contains(px, py)) {
+            return ProjectionStatus::RayLeftGrid;
         }
 
         double gx = 0.;
         double gy = 0.;
         if (!getGradient(gx, gy, px, py, travelTimes,
                          nx, ny, dx, cx, cy, mx, my)) {
-            return RayProjectStatus::ZeroGradient;
+            return ProjectionStatus::ZeroGradient;
         }
         if (previousGx == 0. && previousGy == 0.) {
             previousGx = gx;
@@ -308,40 +278,42 @@ RayProjectStatus projectSingleRay(
 
         if (std::abs(px - sourceX) < 2. * dx &&
             std::abs(py - sourceY) < 2. * dx) {
-            return RayProjectStatus::Success;
+            return ProjectionStatus::Success;
         }
 
         if (rayStep == kMaximumRaySteps) {
-            return RayProjectStatus::IterationLimit;
+            return ProjectionStatus::IterationLimit;
         }
     }
 
-    return RayProjectStatus::IterationLimit;
+    return ProjectionStatus::IterationLimit;
 }
 
 } // namespace
 
-RayProjectStatus rayProject(
-    int nx, int ny, double dx, double cx, double cy, double ds,
+ProjectionStatus projectRays(
+    const Grid2D& grid, double ds,
     const double* travelTimes, int nTravelFields,
     const double* sourceX, const double* sourceY, int nSources,
     const double* receiverX, const double* receiverY, int nReceivers,
     const double* residuals, double* projectedField) {
 
-    validateInputs(nx, ny, dx, cx, cy, ds,
+    validateInputs(grid, ds,
                    travelTimes, nTravelFields,
                    sourceX, sourceY, nSources,
                    receiverX, receiverY, nReceivers,
                    residuals, projectedField);
 
+    const int nx = grid.nx;
+    const int ny = grid.ny;
     const int nNodes = nx * ny;
     std::fill(projectedField, projectedField + nNodes, 0.);
 
     const int nThreads = std::max(1, std::min(nSources, omp_get_max_threads()));
     std::vector<std::vector<double>> threadFields(
         nThreads, std::vector<double>(nNodes, 0.));
-    std::vector<RayProjectStatus> sourceStatus(
-        nSources, RayProjectStatus::Success);
+    std::vector<ProjectionStatus> sourceStatus(
+        nSources, ProjectionStatus::Success);
 
     #pragma omp parallel num_threads(nThreads)
     {
@@ -352,13 +324,13 @@ RayProjectStatus rayProject(
         for (int source = 0; source < nSources; ++source) {
             const double* field = travelTimes + source * nNodes;
             for (int receiver = 0; receiver < nReceivers; ++receiver) {
-                const RayProjectStatus status = projectSingleRay(
-                    nx, ny, dx, cx, cy, ds,
+                const ProjectionStatus status = projectSingleRay(
+                    grid, ds,
                     sourceX[source], sourceY[source],
                     receiverX[receiver], receiverY[receiver],
                     field, residuals[receiver + source * nReceivers],
                     localField);
-                if (status != RayProjectStatus::Success) {
+                if (status != ProjectionStatus::Success) {
                     sourceStatus[source] = status;
                     break;
                 }
@@ -367,7 +339,7 @@ RayProjectStatus rayProject(
     }
 
     for (int source = 0; source < nSources; ++source) {
-        if (sourceStatus[source] != RayProjectStatus::Success) {
+        if (sourceStatus[source] != ProjectionStatus::Success) {
             return sourceStatus[source];
         }
     }
@@ -380,5 +352,7 @@ RayProjectStatus rayProject(
         }
     }
 
-    return RayProjectStatus::Success;
+    return ProjectionStatus::Success;
 }
+
+} // namespace eikonal
