@@ -23,6 +23,10 @@ enum class UpwindDirection {
 constexpr double kUnsetTravelTime = 1e40;
 constexpr double kSourceTolerance = 1e-3;
 
+bool isKnown(NodeState state) {
+    return state == NodeState::Accepted || state == NodeState::Source;
+}
+
 } // namespace
 
 void eikonalField(int nx, int ny, double dx, double cx, double cy,
@@ -92,7 +96,12 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
         const IndexedMinHeap::Entry minTime = heap.popMin();
         const int trialX = minTime.node % nx;
         const int trialY = minTime.node / nx;
-        state[minTime.node] = NodeState::Accepted;
+        // Source nodes are fixed initial conditions. Keep their Source state so
+        // that they remain known, but second-order stencils continue to fall
+        // back to first order in the immediate source region.
+        if (state[minTime.node] != NodeState::Source) {
+            state[minTime.node] = NodeState::Accepted;
+        }
 
         // Guard against programming errors that could otherwise cause an infinite loop.
         if (iteration > nx * ny * 10) {
@@ -141,13 +150,13 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
             UpwindDirection xUpwind = UpwindDirection::None;
             UpwindDirection yUpwind = UpwindDirection::None;
 
-            // Choose the upwind side from the first-order neighbours.
-            // This deliberately preserves the legacy behaviour: any non-Unset
-            // node, including a Trial node, can be used here.
-            if (updateX + 1 < nx && state[node + 1] != NodeState::Unset) {
+            // Choose the upwind side using only fixed/accepted values. Trial
+            // values must not be used in a fast-marching stencil: the causality
+            // of the method relies on updates depending only on known values.
+            if (updateX + 1 < nx && isKnown(state[node + 1])) {
                 xUpwind = UpwindDirection::Positive;
             }
-            if (updateX - 1 >= 0 && state[node - 1] != NodeState::Unset) {
+            if (updateX - 1 >= 0 && isKnown(state[node - 1])) {
                 if (xUpwind == UpwindDirection::Positive) {
                     if (travelTimes[node - 1] <= travelTimes[node + 1]) {
                         xUpwind = UpwindDirection::Negative;
@@ -157,10 +166,10 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
                 }
             }
 
-            if (updateY + 1 < ny && state[node + nx] != NodeState::Unset) {
+            if (updateY + 1 < ny && isKnown(state[node + nx])) {
                 yUpwind = UpwindDirection::Positive;
             }
-            if (updateY - 1 >= 0 && state[node - nx] != NodeState::Unset) {
+            if (updateY - 1 >= 0 && isKnown(state[node - nx])) {
                 if (yUpwind == UpwindDirection::Positive) {
                     if (travelTimes[node - nx] <= travelTimes[node + nx]) {
                         yUpwind = UpwindDirection::Negative;
@@ -173,7 +182,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
             if (xUpwind == UpwindDirection::Positive) {
                 xFirst = -2. * travelTimes[node + 1];
                 if (updateX + 2 < nx &&
-                    state[node + 2] != NodeState::Unset &&
+                    isKnown(state[node + 2]) &&
                     order == EikonalOrder::Second &&
                     state[node + 2] != NodeState::Source &&
                     state[node + 1] != NodeState::Source &&
@@ -186,7 +195,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
             if (xUpwind == UpwindDirection::Negative) {
                 xFirst = -2. * travelTimes[node - 1];
                 if (updateX - 2 >= 0 &&
-                    state[node - 2] != NodeState::Unset &&
+                    isKnown(state[node - 2]) &&
                     order == EikonalOrder::Second &&
                     state[node - 2] != NodeState::Source &&
                     state[node - 1] != NodeState::Source &&
@@ -199,7 +208,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
             if (yUpwind == UpwindDirection::Positive) {
                 yFirst = -2. * travelTimes[node + nx];
                 if (updateY + 2 < ny &&
-                    state[node + 2 * nx] != NodeState::Unset &&
+                    isKnown(state[node + 2 * nx]) &&
                     order == EikonalOrder::Second &&
                     state[node + 2 * nx] != NodeState::Source &&
                     state[node + nx] != NodeState::Source &&
@@ -212,7 +221,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,
             if (yUpwind == UpwindDirection::Negative) {
                 yFirst = -2. * travelTimes[node - nx];
                 if (updateY - 2 >= 0 &&
-                    state[node - 2 * nx] != NodeState::Unset &&
+                    isKnown(state[node - 2 * nx]) &&
                     order == EikonalOrder::Second &&
                     state[node - 2 * nx] != NodeState::Source &&
                     state[node - nx] != NodeState::Source &&
