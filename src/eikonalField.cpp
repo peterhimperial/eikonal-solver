@@ -2,21 +2,9 @@
 #include <cmath>
 
 #include "eikonalField.h"
-#include "binheap.h"
-#include "heapelement.h"
-//#include "queueFns.h"
-
-//#include <fstream>
-#include <omp.h>
-
-//5th Feb 2014
-//updated to binheap
-//attempts made to improve accuracy
-
+#include "indexedMinHeap.h"
 
 using namespace std;
-
-const double pi = 3.14159265358979323846;
 
 
 
@@ -50,8 +38,7 @@ void eikonalField(int nx, int ny, double dx, double cx, double cy,  double * s, 
 //		state[cnt] = 0;
 //	}
 
-    binheap bh;
-    bh.setNodes(nx*ny); //x fast, y slow
+    IndexedMinHeap bh(static_cast<std::size_t>(nNodes));
 
 
     vector<int>state(nNodes);
@@ -120,22 +107,17 @@ State values:
 
             int nSet = xSet+ySet*nx;
 
-            heapElement newHeapEl;
-
-            newHeapEl.nodeNum = nSet;
-            newHeapEl.tVal = time;
-
             tVals[nSet] = time;
             state[nSet] = 20;
 //            cout << xPos - sx << endl;
 //            cout << xSet <<"," << ySet << ": " << time << endl;
 
-            bh.insert(newHeapEl);
+            bh.insertOrUpdate(nSet, time);
         }
 	}
 //    return;
 
-    if (bh.size() == 0) {
+    if (bh.empty()) {
 		cout << "No source points set. Probably due to grid being too small. Try increasing nx, ny or dx.\n";
                 return;
 	}
@@ -145,16 +127,16 @@ State values:
 	do {
 		itCnt++;
 
-        if (bh.size() == 0) break;
-        heapElement minTime = bh.deleteroot();
+        if (bh.empty()) break;
+        const IndexedMinHeap::Entry minTime = bh.popMin();
 
-        int xTrial = minTime.nodeNum % nx;
-        int yTrial = minTime.nodeNum / nx;
+        int xTrial = minTime.node % nx;
+        int yTrial = minTime.node / nx;
         state[xTrial+yTrial*nx] = 10;
 //        if (itCnt > 630 && itCnt < 645) {
-//            cout << itCnt << ":" << xTrial << "," << yTrial << ": " << minTime.tVal << endl;
+//            cout << itCnt << ":" << xTrial << "," << yTrial << ": " << minTime.value << endl;
 //            cout << bh.size() << endl;
-//            //cout << tVals[minTime.nodeNum] << endl;
+//            //cout << tVals[minTime.node] << endl;
 //        }
 
         //cout << "Iteration: " << itCnt << "\n";
@@ -222,7 +204,7 @@ State values:
 				continue;
 			}
             int p = upx+upy*nx;
-            if (tVals[p] < minTime.tVal || state[p] == 20
+            if (tVals[p] < minTime.value || state[p] == 20
                     || state[p] == 10 //recent addition
                     ) {
                 continue;
@@ -403,15 +385,7 @@ State values:
 			}
 
 			//then we need to do updating
-            if (state[p] == 0) {
-                //we have to create a new item to go into the heap
-                heapElement addEl;
-                addEl.nodeNum = p;
-                addEl.tVal = newVal;
-                bh.insert(addEl);
-            } else {
-                bh.updateTimeFromNode(p,newVal);
-            }
+            bh.insertOrUpdate(p, newVal);
 
             tVals[p] = newVal;
             state[p] = 1;
