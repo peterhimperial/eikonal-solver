@@ -1,340 +1,384 @@
-#include <iostream>
-#include <cmath>
-
 #include "rayProject.h"
-//#include "queueFns.h"
 
-//#include <fstream>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include <omp.h>
-#include "mex.h"
-#include "matrix.h"
-/*
- * eikonalField.cpp
- * Calculates multiple time fields for a given sound speed field.
- *
- * This is a MEX-file for MATLAB.
-*/
 
+namespace {
 
-using namespace std;
+constexpr double kPi = 3.14159265358979323846;
+constexpr int kMaximumRaySteps = 10000;
 
-const double pi = 3.14159265358979323846;
+bool pointInsideGrid(int nx, int ny, double dx, double cx, double cy,
+                     double x, double y) {
+    const double halfWidth = static_cast<double>(nx - 1) * dx / 2.;
+    const double halfHeight = static_cast<double>(ny - 1) * dx / 2.;
+    const double minX = cx - halfWidth;
+    const double maxX = cx + halfWidth;
+    const double minY = cy - halfHeight;
+    const double maxY = cy + halfHeight;
 
-/* The gateway function */
-void mexFunction( int nlhs, mxArray *plhs[],
-                  int nrhs, const mxArray *prhs[]) {
-    //rhs should be: distField, dx, cx, cy,
-//                        ds,
-//                        sx, sy, rx, ry,
-//                        projectMat
-    if (nrhs != 10) {
-        cout << "" << endl;
-        mexErrMsgIdAndTxt("MyToolbox:arrayProduct:nrhs",
-                          "Eight inputs required.");
-    }
-
-    //lhs should be:
-    if (nlhs != 1) {
-        cout << "" << endl;
-        mexErrMsgIdAndTxt("MyToolbox:arrayProduct:nlhs",
-                          "One output required.");
-    }
-
-    /* get the value of the scalar inputs  */
-    double dx = mxGetScalar(prhs[1]);
-    double cx = mxGetScalar(prhs[2]);
-    double cy = mxGetScalar(prhs[3]);
-
-    double ds = mxGetScalar(prhs[4]);
-
-    double * sx = mxGetPr(prhs[5]);
-    double * sy = mxGetPr(prhs[6]);
-
-    double * rx = mxGetPr(prhs[7]);
-    double * ry = mxGetPr(prhs[8]);
-
-    double * distField = mxGetPr(prhs[0]);
-
-    const size_t * dims = mxGetDimensions(prhs[0]);
-    int nx = dims[0];
-    int ny = dims[1];
-    int nDistIlls;
-    if (mxGetNumberOfDimensions(prhs[0]) < 3) {
-        nDistIlls = 1;
-    } else {
-		nDistIlls = dims[2];
-	}
-
-    int nSrc = mxGetM(prhs[5])*mxGetN(prhs[5]);
-    int nRec = mxGetM(prhs[7])*mxGetN(prhs[7]);
-
-    if (nSrc > nDistIlls) {
-        cout << nSrc << endl;
-        cout << nDistIlls << endl;
-        cout << "Number of sources greater than number of distortion fields" << endl;
-        mexErrMsgIdAndTxt("Array Dimensions",
-                          "Number of sources greater than number of distortion fields");
-    }
-
-    if (nSrc != mxGetN(prhs[9]) || nRec != mxGetM(prhs[9])) {
-//        cout << nSrc << endl;
-//        cout << mxGetN(prhs[9]) << endl;
-        cout << "Number of sources and receivers don't match projection matrix" << endl;
-        mexErrMsgIdAndTxt("Array Dimensions",
-                          "Number of sources and receivers don't match projection matrix");
-    }
-
-    double * projMat = mxGetPr(prhs[9]);
-
-        /* create the output matrix */
-    plhs[0] = mxCreateDoubleMatrix(nx,ny,mxREAL);
-    /* get a pointer to the real data in the output matrix */
-    double * projField = mxGetPr(plhs[0]);
-
-
-
-
-    #pragma omp parallel
-    {
-    #pragma omp for schedule(dynamic)
-    for (int sCnt = 0; sCnt < nSrc; sCnt++) {
-        for (int rCnt = 0; rCnt < nRec; rCnt++) {
-
-            rayProjectRes(nx, ny, dx, cx, cy,
-                        sx[sCnt], sy[sCnt],
-                        rx[rCnt], ry[rCnt],
-                        &(distField[nx*ny*sCnt]), ds,
-                        projField, projMat[rCnt+sCnt*nRec]);
-        }
-    }
-    }//end parallel
+    return x >= minX && x <= maxX && y >= minY && y <= maxY;
 }
 
+void validatePoint(int nx, int ny, double dx, double cx, double cy,
+                   double x, double y, const char* description) {
+    if (!std::isfinite(x) || !std::isfinite(y)) {
+        throw std::invalid_argument(std::string(description) +
+                                    " coordinates must be finite.");
+    }
+    if (!pointInsideGrid(nx, ny, dx, cx, cy, x, y)) {
+        throw std::invalid_argument(std::string(description) +
+                                    " lies outside the travel-time grid.");
+    }
+}
 
-void rayProjectRes(int nx, int ny, double dx, double cx, double cy,
-                double sx, double sy,
-                double rx, double ry,
-                double * tVals,  double ds,
-                double * ttGrad, double residual) {
-        // trace a ray and project the residual along its length. Don't store ray.
-        // for speed we assume that it never leaves the tt mesh - don't do boundary checking
+void validateInputs(
+    int nx, int ny, double dx, double cx, double cy, double ds,
+    const double* travelTimes, int nTravelFields,
+    const double* sourceX, const double* sourceY, int nSources,
+    const double* receiverX, const double* receiverY, int nReceivers,
+    const double* residuals, double* projectedField) {
 
-    if (sx == rx && sy == ry)
-        return;
+    if (nx < 2 || ny < 2) {
+        throw std::invalid_argument("Travel-time grid must be at least 2 by 2.");
+    }
+    if (static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) >
+        static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw std::invalid_argument("Travel-time grid contains too many nodes.");
+    }
+    if (!std::isfinite(dx) || dx <= 0.) {
+        throw std::invalid_argument("Grid spacing dx must be finite and positive.");
+    }
+    if (!std::isfinite(ds) || ds <= 0.) {
+        throw std::invalid_argument("Ray step ds must be finite and positive.");
+    }
+    if (!std::isfinite(cx) || !std::isfinite(cy)) {
+        throw std::invalid_argument("Grid centre coordinates must be finite.");
+    }
+    if (nSources < 1 || nReceivers < 1) {
+        throw std::invalid_argument("At least one source and one receiver are required.");
+    }
+    if (nTravelFields < nSources) {
+        throw std::invalid_argument(
+            "Number of travel-time fields must be at least the number of sources.");
+    }
+    if (travelTimes == nullptr || sourceX == nullptr || sourceY == nullptr ||
+        receiverX == nullptr || receiverY == nullptr || residuals == nullptr ||
+        projectedField == nullptr) {
+        throw std::invalid_argument("Input and output pointers must not be null.");
+    }
 
-    double mx, my;
-    mx = (nx-1)/2;
-    my = (ny-1)/2;
-
-    double px, py;
-    px = rx;
-    py = ry;
-
-    double pgx, pgy;
-    pgx = pgy = 0;
-
-    int flag = 0;
-
-    int rayCnt = 0;
-    do {
-        rayCnt++;
-
-        double gx, gy;
-
-        if (px == sx && py == sy || flag == 1) {
-            //final position; current gradient is meaningless so use previous gradient
-            gx = pgx;
-            gy = pgy;
-        } else {
-
-            double gxa, gya;
-
-            getGradient(gxa, gya, px, py,
-                             tVals, nx, ny, dx, cx, cy,
-                             mx, my);
-
-//            // runge-kutta
-//            double gxb, gyb;
-//            double gxc, gyc;
-//            double gxd, gyd;
-//            getGradient(gxb, gyb, px - gxa*ds*0.5, py - gya*ds*0.5,
-//                             tt, nx, ny, dx, cx, cy,
-//                             mx, my);
-
-//            getGradient(gxc, gyc, px - gxb*ds*0.5, py - gyb*ds*0.5,
-//                             tt, nx, ny, dx, cx, cy,
-//                             mx, my);
-
-//            getGradient(gxd, gyd, px - gxc*ds, py - gyc*ds,
-//                             tt, nx, ny, dx, cx, cy,
-//                             mx, my);
-
-//            gx = 0.1666666666666667*(gxa + 2*gxb + 2*gxc + gxd);
-//            gy = 0.1666666666666667*(gya + 2*gyb + 2*gyc + gyd);
-
-            gx = gxa;
-            gy = gya;
-
-            if (pgx == pgy && pgx == 0) {
-                pgx = gx;
-                pgy = gy;
+    const int nNodes = nx * ny;
+    for (int source = 0; source < nSources; ++source) {
+        validatePoint(nx, ny, dx, cx, cy, sourceX[source], sourceY[source],
+                      "Source");
+        const double* field = travelTimes + source * nNodes;
+        for (int node = 0; node < nNodes; ++node) {
+            if (!std::isfinite(field[node])) {
+                throw std::invalid_argument(
+                    "Travel-time values must all be finite.");
             }
         }
+    }
 
-//            if (flag == 1) {
-//                cout << gx << "," << gy << endl;
-//                cout << pgx << "," << pgy << endl;
-//                cout << endl;
-//            }
+    for (int receiver = 0; receiver < nReceivers; ++receiver) {
+        validatePoint(nx, ny, dx, cx, cy,
+                      receiverX[receiver], receiverY[receiver], "Receiver");
+    }
 
-        //if (fabs(px)>100e-3 || fabs(py)>100e-3) break;
+    for (int source = 0; source < nSources; ++source) {
+        for (int receiver = 0; receiver < nReceivers; ++receiver) {
+            if (!std::isfinite(residuals[receiver + source * nReceivers])) {
+                throw std::invalid_argument("Projected residuals must all be finite.");
+            }
+        }
+    }
+}
 
-        //cout << rayCnt << ": " << px << "," << py << "\n";
-        //cout << gx/gn << "," << gy/gn << "\n";
+// Preserve the historical interpolation exactly away from boundaries.
+void getInteriorGradient(double& gx, double& gy, double px, double py,
+                         const double* travelTimes,
+                         int nx, double dx, double cx, double cy,
+                         double mx, double my) {
+    double ex;
+    double ey;
+    double weight;
+    double ua;
+    double ub;
+    int lx = 0;
+    int ly = 0;
 
-        // add residual to appropriate location
+    gx = 0.;
+    for (int interpolationPoint = 0; interpolationPoint < 4;
+         ++interpolationPoint) {
+        ex = (px - cx) / dx + mx - 0.5;
+        ey = (py - cy) / dx + my;
+        switch (interpolationPoint) {
+        case 0:
+            lx = static_cast<int>(std::floor(ex));
+            ly = static_cast<int>(std::floor(ey));
+            break;
+        case 1:
+            lx = static_cast<int>(std::floor(ex)) + 1;
+            ly = static_cast<int>(std::floor(ey));
+            break;
+        case 2:
+            lx = static_cast<int>(std::floor(ex)) + 1;
+            ly = static_cast<int>(std::floor(ey)) + 1;
+            break;
+        case 3:
+            lx = static_cast<int>(std::floor(ex));
+            ly = static_cast<int>(std::floor(ey)) + 1;
+            break;
+        }
+        weight = (1. - std::abs(ex - lx)) * (1. - std::abs(ey - ly));
+        ua = travelTimes[lx + ly * nx];
+        ub = travelTimes[(lx + 1) + ly * nx];
+        gx += weight * (ub - ua) / dx;
+    }
 
-        int tileX = ceil(((px-cx)/dx+mx)-0.5);
-        int tileY = ceil(((py-cy)/dx+my)-0.5);
+    gy = 0.;
+    for (int interpolationPoint = 0; interpolationPoint < 4;
+         ++interpolationPoint) {
+        ex = (px - cx) / dx + mx;
+        ey = (py - cy) / dx + my - 0.5;
+        switch (interpolationPoint) {
+        case 0:
+            lx = static_cast<int>(std::floor(ex));
+            ly = static_cast<int>(std::floor(ey));
+            break;
+        case 1:
+            lx = static_cast<int>(std::floor(ex)) + 1;
+            ly = static_cast<int>(std::floor(ey));
+            break;
+        case 2:
+            lx = static_cast<int>(std::floor(ex)) + 1;
+            ly = static_cast<int>(std::floor(ey)) + 1;
+            break;
+        case 3:
+            lx = static_cast<int>(std::floor(ex));
+            ly = static_cast<int>(std::floor(ey)) + 1;
+            break;
+        }
+        weight = (1. - std::abs(ex - lx)) * (1. - std::abs(ey - ly));
+        ua = travelTimes[lx + ly * nx];
+        ub = travelTimes[lx + (ly + 1) * nx];
+        gy += weight * (ub - ua) / dx;
+    }
+}
 
-        if (flag == 1) {
-            cout << tileX << "," << tileY << endl;
+// Near an outer boundary the historical four-point gradient stencil indexes
+// outside the array. Use the derivative of bilinear interpolation there.
+void getBoundaryGradient(double& gx, double& gy, double px, double py,
+                         const double* travelTimes,
+                         int nx, int ny, double dx, double cx, double cy,
+                         double mx, double my) {
+    double xIndex = (px - cx) / dx + mx;
+    double yIndex = (py - cy) / dx + my;
+    xIndex = std::max(0., std::min(xIndex, static_cast<double>(nx - 1)));
+    yIndex = std::max(0., std::min(yIndex, static_cast<double>(ny - 1)));
+
+    int x0 = static_cast<int>(std::floor(xIndex));
+    int y0 = static_cast<int>(std::floor(yIndex));
+    if (x0 == nx - 1) {
+        --x0;
+    }
+    if (y0 == ny - 1) {
+        --y0;
+    }
+    const int x1 = x0 + 1;
+    const int y1 = y0 + 1;
+    const double tx = xIndex - x0;
+    const double ty = yIndex - y0;
+
+    const double t00 = travelTimes[x0 + y0 * nx];
+    const double t10 = travelTimes[x1 + y0 * nx];
+    const double t01 = travelTimes[x0 + y1 * nx];
+    const double t11 = travelTimes[x1 + y1 * nx];
+
+    gx = ((1. - ty) * (t10 - t00) + ty * (t11 - t01)) / dx;
+    gy = ((1. - tx) * (t01 - t00) + tx * (t11 - t10)) / dx;
+}
+
+bool getGradient(double& gx, double& gy, double px, double py,
+                 const double* travelTimes,
+                 int nx, int ny, double dx, double cx, double cy,
+                 double mx, double my) {
+    const double xIndex = (px - cx) / dx + mx;
+    const double yIndex = (py - cy) / dx + my;
+
+    if (xIndex >= 0.5 && xIndex < static_cast<double>(nx) - 1.5 &&
+        yIndex >= 0.5 && yIndex < static_cast<double>(ny) - 1.5) {
+        getInteriorGradient(gx, gy, px, py, travelTimes,
+                            nx, dx, cx, cy, mx, my);
+    } else {
+        getBoundaryGradient(gx, gy, px, py, travelTimes,
+                            nx, ny, dx, cx, cy, mx, my);
+    }
+
+    const double norm = std::sqrt(gx * gx + gy * gy);
+    if (!(norm > 0.) || !std::isfinite(norm)) {
+        return false;
+    }
+    gx /= norm;
+    gy /= norm;
+    return true;
+}
+
+RayProjectStatus projectSingleRay(
+    int nx, int ny, double dx, double cx, double cy, double ds,
+    double sourceX, double sourceY, double receiverX, double receiverY,
+    const double* travelTimes, double residual, double* projectedField) {
+
+    if (sourceX == receiverX && sourceY == receiverY) {
+        return RayProjectStatus::Success;
+    }
+    if (residual == 0.) {
+        return RayProjectStatus::Success;
+    }
+
+    const double mx = static_cast<double>(nx - 1) / 2.;
+    const double my = static_cast<double>(ny - 1) / 2.;
+    double px = receiverX;
+    double py = receiverY;
+    double previousGx = 0.;
+    double previousGy = 0.;
+
+    for (int rayStep = 0; rayStep <= kMaximumRaySteps; ++rayStep) {
+        if (!pointInsideGrid(nx, ny, dx, cx, cy, px, py)) {
+            return RayProjectStatus::RayLeftGrid;
         }
 
-        int minTx = tileX-1;
-        int maxTx = tileX+1;
+        double gx = 0.;
+        double gy = 0.;
+        if (!getGradient(gx, gy, px, py, travelTimes,
+                         nx, ny, dx, cx, cy, mx, my)) {
+            return RayProjectStatus::ZeroGradient;
+        }
+        if (previousGx == 0. && previousGy == 0.) {
+            previousGx = gx;
+            previousGy = gy;
+        }
 
-        int minTy = tileY-1;
-        int maxTy = tileY+1;
+        const int tileX = static_cast<int>(
+            std::ceil(((px - cx) / dx + mx) - 0.5));
+        const int tileY = static_cast<int>(
+            std::ceil(((py - cy) / dx + my) - 0.5));
 
-        for (int xCnt = minTx; xCnt <= maxTx; xCnt++) {
-            double lx = (xCnt - mx)*dx+cx;
-            for (int yCnt = minTy; yCnt <= maxTy; yCnt++) {
-                double ly = (yCnt - my)*dx+cy;
-                //a) check that pixel is intersected by ray section
-                double start = (lx - px)*(-pgx) + (ly - py)*(-pgy);
-                double end = (lx - (px))*(gx) + (ly - (py))*(gy) + ds;
-                if (start > 0 && end > 0) {
-                    double perpdist = abs((lx - px)*(-gy) + (ly - py)*(gx));
-                    double lineInt;
-                    if (perpdist >  dx*2)
-                        lineInt = 0;
-                    else {
-                        lineInt = 0.5*(1+cos(perpdist/2/dx*pi))*dx;
+        const int minTx = std::max(0, tileX - 1);
+        const int maxTx = std::min(nx - 1, tileX + 1);
+        const int minTy = std::max(0, tileY - 1);
+        const int maxTy = std::min(ny - 1, tileY + 1);
+
+        for (int x = minTx; x <= maxTx; ++x) {
+            const double locationX = (x - mx) * dx + cx;
+            for (int y = minTy; y <= maxTy; ++y) {
+                const double locationY = (y - my) * dx + cy;
+                const double start =
+                    (locationX - px) * (-previousGx) +
+                    (locationY - py) * (-previousGy);
+                const double end =
+                    (locationX - px) * gx +
+                    (locationY - py) * gy + ds;
+
+                if (start > 0. && end > 0.) {
+                    const double perpendicularDistance = std::abs(
+                        (locationX - px) * (-gy) +
+                        (locationY - py) * gx);
+                    if (perpendicularDistance <= 2. * dx) {
+                        const double lineIntegral =
+                            0.5 * (1. + std::cos(
+                                perpendicularDistance / (2. * dx) * kPi)) * dx;
+                        projectedField[x + y * nx] += lineIntegral * residual;
                     }
-                    ttGrad[xCnt+yCnt*nx] += lineInt*residual;
                 }
             }
         }
-        //ttGrad[tileX+tileY*nx] += ds*2*residual;
 
-        //if close to source, stop
-        if (px == sx && py == sy || flag == 1) {
-            cout << sx << "," << sy << endl;
-            cout << px << "," << py << endl;
-            break;
+        px -= ds * gx;
+        py -= ds * gy;
+        previousGx = gx;
+        previousGy = gy;
+
+        if (std::abs(px - sourceX) < 2. * dx &&
+            std::abs(py - sourceY) < 2. * dx) {
+            return RayProjectStatus::Success;
         }
 
-        px -= ds*gx;
-        py -= ds*gy;
-
-        pgx = gx;
-        pgy = gy;
-
-
-        //if fairly close to source, set next point to source
-//            if (fabs(px - sx) < ds && fabs(py - sy) < ds) {
-//                px = sx;//+ds*gx*0.0001;
-//                py = sy;//+ds*gy*0.0001;
-//                cout << "close"<< endl;
-//                cout << sx << "," << sy << endl;
-//                cout << px << "," << py << endl;
-//                cout << endl;
-//                flag = 1;
-//            } else if (fabs(px - sx) < dx*2 && fabs(py - sy) < dx*2) {
-        if (fabs(px - sx) < dx*2 && fabs(py - sy) < dx*2) {
-            px = 0.5*(px+ds*gx + sx);
-            py = 0.5*(py+ds*gy + sy);
-            break;
+        if (rayStep == kMaximumRaySteps) {
+            return RayProjectStatus::IterationLimit;
         }
+    }
 
-
-        if (rayCnt > 10000) {
-                cout << "ray break!" << endl;
-                break;
-            }
-    } while(1);
-    return;
+    return RayProjectStatus::IterationLimit;
 }
 
-inline void getGradient(double & gx, double & gy, double px, double py,
-                 double * tt, int nx, int ny, double dx, double cx, double cy,
-                 double mx, double my) {
-    double ex, ey;
-    double w;
-    double ua, ub;
-    int lx, ly;
-    gx = 0;
-    for (int intpCnt = 0; intpCnt < 4; intpCnt++) {
-            ex = (px-cx)/dx + mx-0.5;
-            ey = (py-cy)/dx + my;
-            switch (intpCnt) {
-            case 0:
-                    lx = floor(ex);
-                    ly = floor(ey);
+} // namespace
+
+RayProjectStatus rayProject(
+    int nx, int ny, double dx, double cx, double cy, double ds,
+    const double* travelTimes, int nTravelFields,
+    const double* sourceX, const double* sourceY, int nSources,
+    const double* receiverX, const double* receiverY, int nReceivers,
+    const double* residuals, double* projectedField) {
+
+    validateInputs(nx, ny, dx, cx, cy, ds,
+                   travelTimes, nTravelFields,
+                   sourceX, sourceY, nSources,
+                   receiverX, receiverY, nReceivers,
+                   residuals, projectedField);
+
+    const int nNodes = nx * ny;
+    std::fill(projectedField, projectedField + nNodes, 0.);
+
+    const int nThreads = std::max(1, std::min(nSources, omp_get_max_threads()));
+    std::vector<std::vector<double>> threadFields(
+        nThreads, std::vector<double>(nNodes, 0.));
+    std::vector<RayProjectStatus> sourceStatus(
+        nSources, RayProjectStatus::Success);
+
+    #pragma omp parallel num_threads(nThreads)
+    {
+        const int thread = omp_get_thread_num();
+        double* localField = threadFields[thread].data();
+
+        #pragma omp for schedule(static)
+        for (int source = 0; source < nSources; ++source) {
+            const double* field = travelTimes + source * nNodes;
+            for (int receiver = 0; receiver < nReceivers; ++receiver) {
+                const RayProjectStatus status = projectSingleRay(
+                    nx, ny, dx, cx, cy, ds,
+                    sourceX[source], sourceY[source],
+                    receiverX[receiver], receiverY[receiver],
+                    field, residuals[receiver + source * nReceivers],
+                    localField);
+                if (status != RayProjectStatus::Success) {
+                    sourceStatus[source] = status;
                     break;
-            case 1:
-                    lx = floor(ex) + 1;
-                    ly = floor(ey);
-                    break;
-            case 2:
-                    lx = floor(ex) + 1;
-                    ly = floor(ey) + 1;
-                    break;
-            case 3:
-                    lx = floor(ex);
-                    ly = floor(ey) + 1;
-                    break;
+                }
             }
-            w = (1-abs(ex-lx))*(1-abs(ey-ly));
-            ua = tt[lx+ly*nx];
-            ub = tt[(lx+1)+ly*nx];
-            gx += w*(ub - ua)/dx;
+        }
     }
 
-    // calculate gradient y
-    gy = 0;
-    for (int intpCnt = 0; intpCnt < 4; intpCnt++) {
-            ex = (px-cx)/dx + mx;
-            ey = (py-cy)/dx + my-0.5;
-            switch (intpCnt) {
-            case 0:
-                    lx = floor(ex);
-                    ly = floor(ey);
-                    break;
-            case 1:
-                    lx = floor(ex) + 1;
-                    ly = floor(ey);
-                    break;
-            case 2:
-                    lx = floor(ex) + 1;
-                    ly = floor(ey) + 1;
-                    break;
-            case 3:
-                    lx = floor(ex);
-                    ly = floor(ey) + 1;
-                    break;
-            }
-            w = (1-abs(ex-lx))*(1-abs(ey-ly));
-            ua = tt[lx+ly*nx];
-            ub = tt[lx+(ly+1)*nx];
-            gy += w*(ub - ua)/dx;
+    for (int source = 0; source < nSources; ++source) {
+        if (sourceStatus[source] != RayProjectStatus::Success) {
+            return sourceStatus[source];
+        }
     }
 
-    // normalise gradient
-    double gn = sqrt(gx*gx+gy*gy);
-    if (gn > 0) {
-        gx /= gn;
-        gy /= gn;
+    // Fixed-order reduction removes the data race in the historical MEX.
+    for (int thread = 0; thread < nThreads; ++thread) {
+        const double* localField = threadFields[thread].data();
+        for (int node = 0; node < nNodes; ++node) {
+            projectedField[node] += localField[node];
+        }
     }
+
+    return RayProjectStatus::Success;
 }

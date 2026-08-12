@@ -1,13 +1,22 @@
-#ifndef RAYPROJECT_HEAD
-#define RAYPROJECT_HEAD
+#ifndef RAY_PROJECT_H
+#define RAY_PROJECT_H
 
-void rayProjectRes(int nx, int ny, double dx, double cx, double cy,
-                double sx, double sy,
-                double rx, double ry,
-                double * tVals,  double ds,
-                double * ttGrad, double residual);
-inline void getGradient(double & gx, double & gy, double px, double py,
-                 double * tt, int nx, int ny, double dx, double cx, double cy,
-                 double mx, double my);
+enum class RayProjectStatus {
+    Success = 0,
+    ZeroGradient,
+    RayLeftGrid,
+    IterationLimit
+};
 
-#endif
+// Project all residuals back along rays defined by travel-time gradients.
+// Arrays use MATLAB/Fortran ordering: each nx-by-ny travel-time field is
+// contiguous, and residuals are indexed receiver + source*nReceivers.
+// Throws std::invalid_argument for invalid physical/numerical inputs.
+RayProjectStatus rayProject(
+    int nx, int ny, double dx, double cx, double cy, double ds,
+    const double* travelTimes, int nTravelFields,
+    const double* sourceX, const double* sourceY, int nSources,
+    const double* receiverX, const double* receiverY, int nReceivers,
+    const double* residuals, double* projectedField);
+
+#endif // RAY_PROJECT_H
