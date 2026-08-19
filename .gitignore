@@ -3,13 +3,29 @@
 *.o
 *.obj
 
-# Common editor/OS files
-*~
-.DS_Store
+# Python compiled extensions
+*.so
+*.pyd
+*.dll
+*.dylib
 
-# Python build/test artefacts
+# Python cache/build/test artefacts
 __pycache__/
 *.py[cod]
 *.egg-info/
 build/
 dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Common editor/OS files
+*~
+.DS_Store
+.vscode/
+.idea/
