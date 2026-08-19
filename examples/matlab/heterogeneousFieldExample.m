@@ -36,7 +36,7 @@ xlabel('x (m)')
 ylabel('y (m)')
 title('Velocity field (m/s)')
 
-travelTimes = eikonalField(1./velocity, dx, centre, sources);
+travelTimes = eikonal.eikonalField(1./velocity, dx, centre, sources);
 
 sourceIndex = 54;
 figure

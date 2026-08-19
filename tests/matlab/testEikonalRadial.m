@@ -23,8 +23,8 @@ q = max(r-r0, 0);
 slowness = s0 * (1 + 20*q.^2);
 analytic = s0 * (r + (20/3)*q.^3);
 
-first = eikonalField(slowness, dx, centre, source, 1);
-second = eikonalField(slowness, dx, centre, source, 2);
+first = eikonal.eikonalField(slowness, dx, centre, source, 1);
+second = eikonal.eikonalField(slowness, dx, centre, source, 2);
 
 errorFirst = first - analytic;
 errorSecond = second - analytic;

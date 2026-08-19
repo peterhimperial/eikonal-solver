@@ -21,7 +21,7 @@ slowness = base + ax*GX + ay*GY;
 
 % Source strictly inside one cell: exactly four surrounding nodes are seeded.
 source = [gx(4) + 0.31*dx, gy(3) + 0.63*dx];
-field = eikonalField(slowness, dx, centre, source);
+field = eikonal.eikonalField(slowness, dx, centre, source);
 cornerX = [4 5];
 cornerY = [3 4];
 sourceSlowness = base + ax*source(1) + ay*source(2);
@@ -42,7 +42,7 @@ assert(stats.interiorMaxAbs < 5e-18, ...
 
 % Source on a grid line: the local source stencil spans 3-by-2 nodes.
 sourceLine = [gx(4), gy(3) + 0.37*dx];
-fieldLine = eikonalField(slowness, dx, centre, sourceLine);
+fieldLine = eikonal.eikonalField(slowness, dx, centre, sourceLine);
 sourceLineSlowness = base + ax*sourceLine(1) + ay*sourceLine(2);
 lineX = [3 4 5];
 lineErrors = zeros(3,2);
@@ -61,7 +61,7 @@ assert(stats.lineMaxAbs < 5e-18, ...
 
 % Source exactly on a node: use a 3-by-3 local source stencil.
 sourceNode = [gx(4) gy(4)];
-fieldNode = eikonalField(slowness, dx, centre, sourceNode);
+fieldNode = eikonal.eikonalField(slowness, dx, centre, sourceNode);
 sourceNodeSlowness = slowness(4,4);
 nodeY = [3 4 5];
 nodeErrors = zeros(3,3);

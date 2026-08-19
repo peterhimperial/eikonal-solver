@@ -10,7 +10,7 @@ if nargin < 1
         'legacy_eikonal_reference.mat');
 end
 
-solverPath = which('eikonalField');
+solverPath = which('eikonal.eikonalField');
 if isempty(solverPath)
     error('eikonalField is not on the MATLAB path.');
 end
@@ -32,7 +32,7 @@ case1.sy = [case1.cy, -21e-3, 64e-3];
 
 % The second argument is retained exactly as used by the legacy example.
 % The current gateway reads it but does not use it.
-case1.field = eikonalField(case1.slowness, 1/case1.c0, case1.dx, ...
+case1.field = eikonal.eikonalField(case1.slowness, 1/case1.c0, case1.dx, ...
     case1.cx, case1.cy, case1.sx, case1.sy);
 
 case1.analytic = zeros(size(case1.field));
@@ -75,7 +75,7 @@ case2.rArray = 0.08;
 alpha = (0:case2.nArray-1) / case2.nArray * 2*pi;
 case2.sx = case2.rArray*cos(alpha);
 case2.sy = case2.rArray*sin(alpha);
-case2.field = eikonalField(case2.slowness, 1/case2.c0, case2.dx, ...
+case2.field = eikonal.eikonalField(case2.slowness, 1/case2.c0, case2.dx, ...
     case2.cx, case2.cy, case2.sx, case2.sy);
 
 metadata.created = datetime('now');

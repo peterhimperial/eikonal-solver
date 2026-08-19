@@ -29,10 +29,10 @@ rx = [22.4e-3, 27.1e-3, -3.2e-3, 12.6e-3];
 ry = [11.2e-3, -18.5e-3, 29.4e-3, -26.8e-3];
 projMat = [1.0; -0.4; 0.7; 1.2];
 
-projectedField = rayProject(dist, dx, cx, cy, ds, ...
+projectedField = eikonal.rayProject(dist, dx, cx, cy, ds, ...
     sx, sy, rx, ry, projMat);
 
-mexPath = which('rayProject');
+mexPath = which('eikonal.rayProject');
 generated = datestr(now, 30); %#ok<DATST>
 
 save(filename, 'dist', 'dx', 'cx', 'cy', 'ds', ...

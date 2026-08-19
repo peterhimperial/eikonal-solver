@@ -24,7 +24,7 @@ end
 function field = solveCase(testCase)
 centre = [testCase.cx testCase.cy];
 sources = [testCase.sx(:) testCase.sy(:)];
-field = eikonalField(testCase.slowness, testCase.dx, centre, sources);
+field = eikonal.eikonalField(testCase.slowness, testCase.dx, centre, sources);
 end
 
 function out = compareFields(current, reference)

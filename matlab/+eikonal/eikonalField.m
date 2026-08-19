@@ -1,8 +1,8 @@
 function travelTimes = eikonalField(slowness, dx, centre, sources, order)
 %EIKONALFIELD Solve the eikonal equation on a two-dimensional grid.
 %
-% travelTimes = eikonalField(slowness, dx, centre, sources)
-% travelTimes = eikonalField(slowness, dx, centre, sources, order)
+% travelTimes = eikonal.eikonalField(slowness, dx, centre, sources)
+% travelTimes = eikonal.eikonalField(slowness, dx, centre, sources, order)
 %
 % slowness
 %     Slowness field, size (nx, ny). The first dimension is x and the

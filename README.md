@@ -4,7 +4,7 @@ A small C++ fast-marching eikonal solver with MATLAB MEX interfaces, together
 with ray-based backprojection along travel-time gradients.
 
 The numerical kernels live in `src/` and do not depend on MATLAB. MATLAB
-bindings and build support live separately in `matlab/`.
+bindings and build support live separately in `matlab/+eikonal/`.
 
 ## Requirements
 
@@ -21,23 +21,23 @@ From the repository root in MATLAB:
 
 ```matlab
 addpath matlab
-buildMex
+eikonal.buildMex
 ```
 
 This builds:
 
-- `eikonalField.<mexext>`
-- `rayProject.<mexext>`
+- `+eikonal/eikonalField.<mexext>`
+- `+eikonal/rayProject.<mexext>`
 
-in the `matlab/` directory.
+in the `matlab/+eikonal/` directory.
 
 ## MATLAB interface
 
 The eikonal interface is:
 
 ```matlab
-t = eikonalField(slowness, dx, centre, sources)
-t = eikonalField(slowness, dx, centre, sources, order)
+t = eikonal.eikonalField(slowness, dx, centre, sources)
+t = eikonal.eikonalField(slowness, dx, centre, sources, order)
 ```
 
 where:
@@ -57,7 +57,7 @@ neighbouring-node value over each short source-to-node segment.
 Ray projection uses:
 
 ```matlab
-projection = rayProject(travelTimes, dx, centre, sources, receivers, residuals, ds)
+projection = eikonal.rayProject(travelTimes, dx, centre, sources, receivers, residuals, ds)
 ```
 
 where `travelTimes` has size `nx`-by-`ny`-by-`nSources`, `receivers` is
@@ -96,7 +96,7 @@ results = runAllTests;
 
 `runAllTests` verifies analytic accuracy, source initialisation, input
 validation and ray projection. It also checks that MATLAB is resolving
-`eikonalField` and `rayProject` to the MEX binaries in this repository rather
+`eikonal.eikonalField` and `eikonal.rayProject` to the MEX binaries in this repository rather
 than to a shadowing copy elsewhere on the path.
 
 Historical regression data are kept separately under `tests/reference/`. They
@@ -115,7 +115,7 @@ data were produced and should not normally be rerun with the current solver.
 ## Layout
 
 - `src/` — language-independent C++ numerical kernels
-- `matlab/` — MATLAB MEX gateways, build function and generated MEX binaries
+- `matlab/` — MATLAB package path containing `+eikonal` MEX gateways, build function and generated MEX binaries
 - `python/` — Python binding and Python tests
 - `tests/matlab/` — current MATLAB correctness and validation tests
 - `tests/reference/` — frozen historical outputs and comparison utilities
@@ -162,7 +162,7 @@ projection = es.project_rays(
 ```
 
 Python outputs are Fortran-contiguous so the x-first C++ storage convention is
-represented directly. Ordinary C-contiguous NumPy inputs are accepted and are
+represented directly. Ordinary C-contiguous NumPy inputs are acceptedare
 converted internally when necessary. For repeated large inversions, creating
 persistent input fields with `np.asfortranarray` avoids that conversion.
 

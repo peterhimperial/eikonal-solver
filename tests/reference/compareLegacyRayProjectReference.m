@@ -10,7 +10,7 @@ reference = load(filename);
 centre = [reference.cx reference.cy];
 sources = [reference.sx(:) reference.sy(:)];
 receivers = [reference.rx(:) reference.ry(:)];
-actual = rayProject(reference.dist, reference.dx, centre, sources, ...
+actual = eikonal.rayProject(reference.dist, reference.dx, centre, sources, ...
     receivers, reference.projMat, reference.ds);
 
 difference = actual - reference.projectedField;

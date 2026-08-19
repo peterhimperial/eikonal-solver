@@ -28,9 +28,9 @@ for n = 1:size(sources, 1)
     analytic(:,:,n) = hypot(X-sources(n,1), Y-sources(n,2)) / c;
 end
 
-default = eikonalField(slowness, dx, centre, sources);
-first = eikonalField(slowness, dx, centre, sources, 1);
-second = eikonalField(slowness, dx, centre, sources, 2);
+default = eikonal.eikonalField(slowness, dx, centre, sources);
+first = eikonal.eikonalField(slowness, dx, centre, sources, 1);
+second = eikonal.eikonalField(slowness, dx, centre, sources, 2);
 
 assert(isequal(size(second), [nx ny size(sources,1)]), ...
     'Travel-time output must have size [nx ny nSources].');
