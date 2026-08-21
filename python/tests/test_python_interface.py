@@ -123,6 +123,39 @@ class EikonalPythonInterfaceTests(unittest.TestCase):
         scale = max(float(np.max(np.abs(serial))), 1.0)
         self.assertLessEqual(float(np.max(np.abs(parallel - serial))), 1e-12 * scale)
 
+    def test_straight_ray_projection_geometry_and_scaling(self):
+        n = 21
+        dx = 1e-3
+        ds = 0.4e-3
+        centre = (0.0, 0.0)
+        coordinates = (np.arange(n) - (n - 1) / 2) * dx
+        X, Y = np.meshgrid(coordinates, coordinates, indexing="ij")
+        source = np.array([[-6.3e-3, 0.0]])
+        receiver = np.array([[6.2e-3, 0.0]])
+        times = np.hypot(X - source[0, 0], Y - source[0, 1])[:, :, None]
+
+        positive = es.project_rays(
+            times, dx, centre, source, receiver, [[2.0]], ds
+        )
+        negative = es.project_rays(
+            times, dx, centre, source, receiver, [[-1.5]], ds
+        )
+
+        centre_index = n // 2
+        expected_cross_section = dx * np.array([1.0, 2.0, 1.0])
+        np.testing.assert_allclose(
+            positive[centre_index, centre_index - 1 : centre_index + 2],
+            expected_cross_section,
+            rtol=0.0,
+            atol=1e-15,
+        )
+        occupied_y = np.flatnonzero(np.any(positive != 0.0, axis=0))
+        np.testing.assert_array_equal(
+            occupied_y,
+            np.arange(centre_index - 1, centre_index + 2),
+        )
+        np.testing.assert_allclose(negative, -0.75 * positive, rtol=0.0, atol=1e-15)
+
     def test_validation(self):
         slowness = np.full((11, 9), 1.0 / 1500.0)
         dx = 1e-3

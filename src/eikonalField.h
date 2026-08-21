@@ -31,6 +31,8 @@ void validateSlowness(const Grid2D& grid, const double* slowness);
 // Throws std::invalid_argument if the source is invalid or outside the grid.
 void validateSource(const Grid2D& grid, double sourceX, double sourceY);
 
+// Solve one travel-time field. The grid, slowness field, source, output
+// pointer and order are validated before the numerical solve.
 SolveStatus solve(const Grid2D& grid, const double* slowness,
                   double sourceX, double sourceY,
                   double* travelTimes,
@@ -39,7 +41,8 @@ SolveStatus solve(const Grid2D& grid, const double* slowness,
 // Solve independent travel-time fields for multiple sources. Output fields are
 // source-last: field(ix, iy, source) is stored at
 // ix + nx * (iy + ny * source). sourceX and sourceY each contain nSources
-// values. sourceIndex is zero-based and is -1 on success.
+// values. Inputs are validated once before the sources are solved in parallel;
+// sourceIndex is zero-based and is -1 on success.
 BatchSolveResult solveMany(const Grid2D& grid, const double* slowness,
                            const double* sourceX, const double* sourceY,
                            int nSources, double* travelTimes,

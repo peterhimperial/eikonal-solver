@@ -82,11 +82,17 @@ def project_rays(
     residuals,
     ds: float,
 ) -> np.ndarray:
-    """Backproject residuals along travel-time-gradient rays.
+    """Deposit residuals along finite-width travel-time-gradient rays.
 
     ``travel_times`` must have shape ``(nx, ny, n_sources)`` and ``residuals``
     must have shape ``(n_receivers, n_sources)``. Spatial dimensions are
     x-first and source is always the last travel-time dimension.
+
+    Each ray is traced from its receiver towards its source in steps ``ds``
+    along the negative normalised travel-time gradient. Accepted segments
+    deposit ``residual * dx`` with transverse Hann weight
+    ``0.5 * (1 + cos(pi*d/(2*dx)))`` for perpendicular distance
+    ``d <= 2*dx``. Contributions accumulate without further normalisation.
     """
     times = np.asfortranarray(travel_times, dtype=np.float64)
     if times.ndim != 3:

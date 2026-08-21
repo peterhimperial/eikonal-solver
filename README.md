@@ -1,21 +1,33 @@
 # eikonal_solver
 
-A small C++ fast-marching eikonal solver with MATLAB MEX interfaces, together
-with ray-based backprojection along travel-time gradients.
+A small generic 2-D eikonal and ray package. It provides a C++17/OpenMP
+fast-marching solver and finite-width ray backprojection through MATLAB and
+Python interfaces.
 
 The numerical kernels live in `src/` and do not depend on MATLAB. MATLAB
-bindings and build support live separately in `matlab/+eikonal/`.
+bindings and build support live separately in `matlab/`.
 
-## Requirements
+## Python installation
 
-- MATLAB with a configured C++ MEX compiler (`mex -setup C++`)
-- C++17
-- OpenMP
+Python requires Python 3.9 or later, NumPy, normal Python build tooling, a C++17
+compiler and OpenMP. MATLAB is not required for the Python package.
 
-The supplied build function currently supports Linux with a GCC-compatible
-compiler and Windows with Microsoft Visual C++.
+From the repository root:
 
-## Build
+```bash
+python -m pip install .
+```
+
+For development:
+
+```bash
+python -m pip install -e .
+```
+
+## MATLAB build
+
+MATLAB requires a configured C++ MEX compiler (`mex -setup C++`) with C++17
+and OpenMP support.
 
 From the repository root in MATLAB:
 
@@ -29,7 +41,7 @@ This builds:
 - `+eikonal/eikonalField.<mexext>`
 - `+eikonal/rayProject.<mexext>`
 
-in the `matlab/+eikonal/` directory.
+in the `matlab/+eikonal/` package directory.
 
 ## MATLAB interface
 
@@ -57,7 +69,8 @@ neighbouring-node value over each short source-to-node segment.
 Ray projection uses:
 
 ```matlab
-projection = eikonal.rayProject(travelTimes, dx, centre, sources, receivers, residuals, ds)
+projection = eikonal.rayProject( ...
+    travelTimes, dx, centre, sources, receivers, residuals, ds)
 ```
 
 where `travelTimes` has size `nx`-by-`ny`-by-`nSources`, `receivers` is
@@ -67,6 +80,41 @@ because the trailing singleton dimension is suppressed.
 
 Sources and receivers are checked against the node-centred grid extent.
 Invalid grid spacing, non-finite inputs and non-positive slowness are rejected.
+
+### Fast-marching behaviour
+
+Order 1 uses first-order upwind updates. Order 2 uses second-order updates where
+the required causal accepted values are available and falls back to first order
+near the source and where a second-order stencil is unavailable. Trial values
+are never used as known stencil values.
+
+Source nodes are fixed initial conditions. Off-grid source slowness is obtained
+by bilinear interpolation of the nodal slowness field. Seed travel times use the
+source-to-node distance multiplied by the average of source and node slowness.
+
+### Ray-projector behaviour
+
+`eikonal.rayProject` and `project_rays` implement a finite-width deposition
+operator, not a single-pixel ray rasterisation. Each ray is traced from its
+receiver towards its source in steps `ds` along the negative normalised
+travel-time gradient. The established interior gradient interpolation is
+retained; near an outer boundary, the derivative of bilinear interpolation is
+used to avoid an out-of-bounds stencil. Tracing stops when both coordinate
+differences from the source are less than `2*dx`, or reports an error if the ray
+leaves the grid, has a zero/non-finite gradient, or exceeds the step limit.
+
+For each accepted segment, nearby nodes receive
+
+```text
+residual * dx * 0.5 * (1 + cos(pi*d/(2*dx)))
+```
+
+for transverse distance `d <= 2*dx`; this is the established Hann footprint.
+The local candidate footprint is the segment's clipped 3-by-3 node
+neighbourhood. Contributions from all receiver/source pairs accumulate without
+additional path-length or footprint normalisation. Parallel execution uses
+thread-local fields followed by a fixed-order reduction, avoiding the data race
+in the historical multi-source implementation.
 
 ## Data convention
 
@@ -84,6 +132,14 @@ The C++ storage convention is the direct linear equivalent:
 `ix + nx * (iy + ny * source)`. This convention is shared by all language
 bindings.
 
+## C++ interface
+
+The headers under `src/` expose `Grid2D`, validated single-source `solve`,
+validated multi-source `solveMany`, and validated `projectRays`. `solveMany`
+validates the shared slowness field once before solving independent sources in
+parallel. Status enums report numerical tracing/solve failures; invalid inputs
+raise `std::invalid_argument`.
+
 ## Tests
 
 Current MATLAB correctness tests are deliberately independent of the frozen
@@ -96,8 +152,8 @@ results = runAllTests;
 
 `runAllTests` verifies analytic accuracy, source initialisation, input
 validation and ray projection. It also checks that MATLAB is resolving
-`eikonal.eikonalField` and `eikonal.rayProject` to the MEX binaries in this repository rather
-than to a shadowing copy elsewhere on the path.
+`eikonal.eikonalField` and `eikonal.rayProject` to the MEX binaries in this
+repository rather than to a shadowing copy elsewhere on the path.
 
 Historical regression data are kept separately under `tests/reference/`. They
 are provenance rather than correctness tests: the current eikonal solver is
@@ -127,20 +183,7 @@ the same numerical implementation.
 ## Python interface
 
 The Python package is a thin NumPy/pybind11 interface to the same C++ kernels
-used by MATLAB. From the repository root:
-
-```bash
-python -m pip install .
-```
-
-For development, an editable install is convenient:
-
-```bash
-python -m pip install -e .
-```
-
-The build requires a C++17 compiler with OpenMP support. Linux/GCC-compatible
-and Windows/MSVC builds are currently configured.
+used by MATLAB.
 
 The Python interface follows exactly the same data convention as MATLAB:
 
@@ -162,7 +205,7 @@ projection = es.project_rays(
 ```
 
 Python outputs are Fortran-contiguous so the x-first C++ storage convention is
-represented directly. Ordinary C-contiguous NumPy inputs are acceptedare
+represented directly. Ordinary C-contiguous NumPy inputs are accepted and are
 converted internally when necessary. For repeated large inversions, creating
 persistent input fields with `np.asfortranarray` avoids that conversion.
 
@@ -171,3 +214,13 @@ Run the Python tests after installation with:
 ```bash
 python -m unittest discover -s python/tests -v
 ```
+
+## Supported platforms
+
+The configured builds support Linux with a GCC-compatible compiler and Windows
+with Microsoft Visual C++. The build fails explicitly on macOS because an
+OpenMP toolchain has not been configured or tested here.
+
+## Licence
+
+This project is released under the MIT Licence. See `LICENSE`.

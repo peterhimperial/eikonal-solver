@@ -1,9 +1,9 @@
 function projection = rayProject( ...
     travelTimes, dx, centre, sources, receivers, residuals, ds)
-%RAYPROJECT Project scalar residuals along eikonal rays.
+%RAYPROJECT Deposit scalar residuals along finite-width eikonal rays.
 %
 % projection = eikonal.rayProject(travelTimes, dx, centre, sources, ...
-%                         receivers, residuals, ds)
+%                                 receivers, residuals, ds)
 %
 % travelTimes
 %     Travel-time fields, size (nx, ny, nSources). The first dimension
@@ -25,7 +25,12 @@ function projection = rayProject( ...
 %     Values to project, size (nReceivers, nSources).
 %
 % ds
-%     Ray integration step.
+%     Ray-tracing step. Rays are followed from each receiver towards its
+%     source along the negative normalised travel-time gradient.
 %
 % projection
 %     Projected field, size (nx, ny), with x as the first dimension.
+%     Each accepted ray segment deposits residual*dx with a transverse Hann
+%     weight 0.5*(1+cos(pi*d/(2*dx))) for perpendicular distance d <= 2*dx.
+%     Contributions from all source-receiver pairs are accumulated without
+%     further normalisation.

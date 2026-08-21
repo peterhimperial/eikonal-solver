@@ -7,8 +7,10 @@ name = "eikonal-solver"
 version = "0.1.0"
 description = "Fast-marching eikonal solver and ray projector with MATLAB and Python interfaces"
 readme = "README.md"
+license = {file = "LICENSE"}
 requires-python = ">=3.9"
 dependencies = ["numpy>=1.21"]
+classifiers = ["License :: OSI Approved :: MIT License"]
 
 [tool.setuptools]
 package-dir = {"" = "python"}

@@ -13,6 +13,11 @@ enum class ProjectionStatus {
 };
 
 // Project all residuals back along rays defined by travel-time gradients.
+// Rays are traced from receivers towards sources in steps ds along the
+// negative normalised gradient. Each accepted ray segment deposits residual
+// times dx with a transverse Hann weight 0.5*(1+cos(pi*d/(2*dx))) for
+// perpendicular distance d <= 2*dx. Contributions accumulate without further
+// normalisation.
 // Spatial fields are x-first and source-last. A travel-time sample at
 // (ix, iy, source) is stored at ix + nx * (iy + ny * source). Residuals are
 // stored receiver-first/source-last: receiver + nReceivers * source.

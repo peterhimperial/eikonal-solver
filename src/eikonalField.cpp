@@ -76,6 +76,12 @@ double interpolateSourceSlowness(const Grid2D& grid, const double* slowness,
            wx * wy * s11;
 }
 
+void validateOrder(Order order) {
+    if (order != Order::First && order != Order::Second) {
+        throw std::invalid_argument("Order must be first or second.");
+    }
+}
+
 } // namespace
 
 void validateSlowness(const Grid2D& grid, const double* slowness) {
@@ -97,9 +103,11 @@ void validateSource(const Grid2D& grid, double sourceX, double sourceY) {
     validatePoint(grid, sourceX, sourceY, "Source");
 }
 
-SolveStatus solve(const Grid2D& grid, const double* slowness,
-                  double sourceX, double sourceY,
-                  double* travelTimes, Order order) {
+namespace {
+
+SolveStatus solveUnchecked(const Grid2D& grid, const double* slowness,
+                           double sourceX, double sourceY,
+                           double* travelTimes, Order order) {
     const int nx = grid.nx;
     const int ny = grid.ny;
     const double dx = grid.dx;
@@ -388,6 +396,21 @@ SolveStatus solve(const Grid2D& grid, const double* slowness,
     return SolveStatus::Success;
 }
 
+} // namespace
+
+SolveStatus solve(const Grid2D& grid, const double* slowness,
+                  double sourceX, double sourceY,
+                  double* travelTimes, Order order) {
+    validateSlowness(grid, slowness);
+    validateSource(grid, sourceX, sourceY);
+    if (travelTimes == nullptr) {
+        throw std::invalid_argument("Output pointer must not be null.");
+    }
+    validateOrder(order);
+    return solveUnchecked(
+        grid, slowness, sourceX, sourceY, travelTimes, order);
+}
+
 BatchSolveResult solveMany(const Grid2D& grid, const double* slowness,
                            const double* sourceX, const double* sourceY,
                            int nSources, double* travelTimes, Order order) {
@@ -398,6 +421,7 @@ BatchSolveResult solveMany(const Grid2D& grid, const double* slowness,
     if (nSources < 1) {
         throw std::invalid_argument("At least one source is required.");
     }
+    validateOrder(order);
 
     for (int source = 0; source < nSources; ++source) {
         validateSource(grid, sourceX[source], sourceY[source]);
@@ -409,7 +433,7 @@ BatchSolveResult solveMany(const Grid2D& grid, const double* slowness,
 
     #pragma omp parallel for schedule(dynamic)
     for (int source = 0; source < nSources; ++source) {
-        status[static_cast<std::size_t>(source)] = solve(
+        status[static_cast<std::size_t>(source)] = solveUnchecked(
             grid, slowness, sourceX[source], sourceY[source],
             travelTimes + nNodes * static_cast<std::size_t>(source), order);
     }

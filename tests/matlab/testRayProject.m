@@ -54,6 +54,28 @@ scale = max(abs(serial(:)));
 assert(stats.parallelMaxAbs <= 1e-12 * max(scale, 1), ...
     'Parallel accumulation differs unexpectedly from source-by-source accumulation.');
 
+% A homogeneous, horizontal ray has the established symmetric Hann footprint
+% and scales linearly with the supplied residual.
+n = 21;
+straightX = ((0:n-1) - (n-1)/2) * dx;
+[straightXGrid, straightYGrid] = ndgrid(straightX, straightX);
+straightSource = [-6.3*dx 0];
+straightReceiver = [6.2*dx 0];
+straightTimes = hypot(straightXGrid-straightSource(1), ...
+    straightYGrid-straightSource(2));
+positive = eikonal.rayProject(straightTimes, dx, [0 0], straightSource, ...
+    straightReceiver, 2, ds);
+negative = eikonal.rayProject(straightTimes, dx, [0 0], straightSource, ...
+    straightReceiver, -1.5, ds);
+mid = (n+1)/2;
+assert(max(abs(positive(mid,mid-1:mid+1) - dx*[1 2 1])) < 1e-15, ...
+    'Straight-ray transverse Hann footprint changed.');
+occupiedY = find(any(positive ~= 0, 1));
+assert(isequal(occupiedY, mid-1:mid+1), ...
+    'Straight horizontal ray deposited outside its expected transverse footprint.');
+assert(max(abs(negative(:) + 0.75*positive(:))) < 1e-15, ...
+    'Ray projection is not linear in the supplied residual.');
+
 % Boundary receivers are now handled safely rather than indexing outside the grid.
 maxX = cx + (nx-1)*dx/2;
 boundary = eikonal.rayProject(dist(:,:,1), dx, centre, sources(1,:), ...
